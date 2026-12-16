@@ -1,0 +1,14 @@
+.env
+*.env
+server/.env
+server/.venv/
+server/models/
+server/timers.json
+media/
+content_log/sessions/
+**/__pycache__/
+*.pyc
+agent/ai-speaker-agent
+*.wav
+*.mp4
+*.log
