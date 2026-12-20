@@ -193,6 +193,8 @@ class SpeakerBridge:
         await self.send_json({"type": "clear_music"})
 
     async def send_led(self, state: str) -> None:
+        if self._hw_muted and state not in ("muted", "error", "takt_lead"):
+            state = "muted"
         self.session_log.log_led(state)
         await self.send_json({"type": "led", "state": state})
 
@@ -221,7 +223,7 @@ class SpeakerBridge:
 
     async def _start_local_listen(self, hit: str) -> None:
         async with self._local_lock:
-            if self._active or self._local_listening:
+            if self._hw_muted or self._active or self._local_listening:
                 return
             self._local_listening = True
             self._local_started_at = time.monotonic() + 0.25
@@ -232,6 +234,8 @@ class SpeakerBridge:
         if self.music.is_playing:
             await self.send_duck(self.settings.duck_level)
         await self.send_led("listening")
+        if self._hw_muted or not self._local_listening:
+            return
         if self.speaker_connected:
             await self.send_voice_pcm(self._wake_chime)
         if self.wakeword:
@@ -274,17 +278,28 @@ class SpeakerBridge:
 
     async def _escalate_local_to_gemini(self) -> None:
         async with self._local_lock:
-            if not self._local_listening:
+            if self._hw_muted or not self._local_listening:
                 return
             self._local_listening = False
             prebuf = list(self._local_prebuf)
             self._local_prebuf.clear()
             phrase = self._local_wake_phrase or "окей гугл"
-        if self._active or self._activating:
+        if self._hw_muted or self._active or self._activating:
             return
         self._activating = True
         log.info("[local] escalating to Gemini (prebuf=%d chunks)", len(prebuf))
         await self.activate_dialog(reason=f"wakeword:{phrase}", play_chime=False, initial_pcm=prebuf)
+
+    async def _apply_hw_mute(self, reason: str) -> None:
+        async with self._local_lock:
+            was_local = self._local_listening
+            self._local_listening = False
+            self._local_prebuf.clear()
+        if self._active or self._activating:
+            await self.deactivate_dialog(silent=True, reason=reason)
+        elif was_local and self.music.is_playing:
+            await self.send_duck(1.0)
+        await self.send_led("muted")
 
     async def _on_timer_fire(self, entry: dict) -> None:
         self.session_log.log_event(
@@ -360,7 +375,7 @@ class SpeakerBridge:
     ) -> None:
         try:
             async with self._dialog_lock:
-                if self._active:
+                if self._active or (self._hw_muted and reason.startswith(("wakeword:", "button:"))):
                     return
                 self._active = True
                 self._dialog_started_at = time.monotonic()
@@ -414,6 +429,8 @@ class SpeakerBridge:
                 if msg.type == WSMsgType.BINARY and len(msg.data) > 1:
                     tag = msg.data[0]
                     pcm = msg.data[1:]
+                    if tag in (FRAME_MIC_REF, FRAME_MIC) and self._hw_muted:
+                        continue
                     if tag == FRAME_MIC_REF:
                         gain_override = (
                             self.settings.aec_music_output_gain
@@ -423,7 +440,7 @@ class SpeakerBridge:
                         clean_pcm, ref_pcm, _raw_rms, clean_rms = await asyncio.to_thread(
                             self.aec.process_3ch_40ms, pcm, gain_override
                         )
-                        if not clean_pcm:
+                        if not clean_pcm or self._hw_muted:
                             continue
                         self.session_log.write_ref_pcm(ref_pcm)
                         self.gemini.set_last_erle(self.aec.last_erle_db)
@@ -500,7 +517,7 @@ class SpeakerBridge:
             log.info("Speaker hello: device=%s muted=%s", data.get("device"), self._hw_muted)
             self.session_log.log_event("speaker_hello", device=data.get("device"), muted=self._hw_muted)
             if self._hw_muted:
-                await self.send_led("muted")
+                await self._apply_hw_mute("hw_muted")
             else:
                 await self.send_led("listening" if self._active else "idle")
         elif t == "button":
@@ -511,10 +528,11 @@ class SpeakerBridge:
             log.info("[button] name=%s state=%s code=%s", name, state, code)
             self.session_log.log_button(name, state, code)
             if name == "mic_switch":
-                self._hw_muted = state == "off"
-                if self._hw_muted:
-                    await self.send_led("muted")
-                else:
+                if state == "off":
+                    self._hw_muted = True
+                    await self._apply_hw_mute("mic_switch_off")
+                elif state == "on":
+                    self._hw_muted = False
                     await self.send_led("listening" if self._active else "idle")
                     if self.speaker_connected:
                         await self.send_voice_pcm(self._wake_chime)
@@ -528,7 +546,9 @@ class SpeakerBridge:
                     res = await self.music.resume()
                     self.session_log.log_music("resume_button", res)
             elif name == "action" and state == "down":
-                if self._local_listening:
+                if self._hw_muted:
+                    await self.send_led("muted")
+                elif self._local_listening:
                     await self._escalate_local_to_gemini()
                 elif not self._active:
                     await self.activate_dialog(reason="button:action")
