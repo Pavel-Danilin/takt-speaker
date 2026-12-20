@@ -3,16 +3,52 @@ from dataclasses import dataclass
 from pathlib import Path
 
 
+def _parse_dotenv_value(raw_val: str) -> str:
+    v = raw_val.strip()
+    if not v:
+        return ""
+    if v[0] in ('"', "'"):
+        quote = v[0]
+        end = v.find(quote, 1)
+        if end != -1:
+            rest = v[end + 1 :].strip()
+            if not rest or rest.startswith("#"):
+                return v[1:end]
+        if len(v) >= 2 and v[-1] == quote:
+            return v[1:-1]
+        return v
+    for idx, ch in enumerate(v):
+        if ch == "#" and (idx == 0 or v[idx - 1].isspace()):
+            return v[:idx].rstrip()
+    return v
+
+
+def _env_bool(name: str, default: bool) -> bool:
+    raw = os.environ.get(name)
+    if raw is None:
+        return default
+    val = raw.strip().lower()
+    if val in ("1", "true", "yes", "on"):
+        return True
+    if val in ("0", "false", "no", "off"):
+        return False
+    return default
+
+
 def load_dotenv(path: Path) -> None:
     if not path.is_file():
         return
-    for raw in path.read_text(encoding="utf-8").splitlines():
+    for raw in path.read_text(encoding="utf-8-sig").splitlines():
         line = raw.strip()
-        if not line or line.startswith("#") or "=" not in line:
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith(("export ", "export\t")):
+            line = line[6:].lstrip()
+        if "=" not in line:
             continue
         k, v = line.split("=", 1)
         k = k.strip()
-        v = v.strip().strip('"').strip("'")
+        v = _parse_dotenv_value(v)
         if k and k not in os.environ:
             os.environ[k] = v
 
@@ -69,7 +105,7 @@ def load_settings() -> Settings:
     else:
         session_log_dir = default_log_dir
 
-    record_audio = os.environ.get("RECORD_AUDIO", "1").strip() != "0"
+    record_audio = _env_bool("RECORD_AUDIO", True)
     default_audio_dir = Path(__file__).resolve().parent.parent / "media" / "06_captured_audio"
     audio_capture_dir = (
         Path(os.environ.get("AUDIO_CAPTURE_DIR", str(default_audio_dir)))
@@ -104,12 +140,12 @@ def load_settings() -> Settings:
         barge_in_rms=int(os.environ.get("BARGE_IN_RMS", "1400")),
         duck_level=float(os.environ.get("DUCK_LEVEL", "0.04")),
         aec_stream_delay_ms=int(os.environ.get("AEC_DELAY_MS", "40")),
-        aec_dual_mic=os.environ.get("AEC_DUAL_MIC", "1").strip() != "0",
+        aec_dual_mic=_env_bool("AEC_DUAL_MIC", True),
         aec_output_gain=float(os.environ.get("AEC_OUT_GAIN", "12.0")),
         aec_music_output_gain=float(os.environ.get("AEC_MUSIC_OUT_GAIN", "11.0")),
         local_cmd_window_sec=float(os.environ.get("LOCAL_CMD_WINDOW_SEC", "3.5")),
         local_cmd_max_window_sec=float(os.environ.get("LOCAL_CMD_MAX_WINDOW_SEC", "5.5")),
-        ws_keepalive_sec=float(os.environ.get("WS_KEEPALIVE_SEC", "12.0")),
+        ws_keepalive_sec=max(1.0, float(os.environ.get("WS_KEEPALIVE_SEC", "12.0"))),
         usd_rub_rate=float(os.environ.get("USD_RUB_RATE", "95.0")),
         resumption_ttl_sec=float(os.environ.get("RESUMPTION_TTL_SEC", "1800.0")),
         timers_file=timers_file,

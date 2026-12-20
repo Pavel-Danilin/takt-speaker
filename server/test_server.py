@@ -1,9 +1,10 @@
 import asyncio
 import json
 import math
-import subprocess
+import os
 import sys
 import tempfile
+import threading
 import time
 import unittest
 import wave
@@ -15,28 +16,59 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from aiohttp.test_utils import AioHTTPTestCase
-from google.genai import types
-import server
+import config
 from aec import EchoCanceller
+from aiohttp.test_utils import AioHTTPTestCase
 from chime import alarm_chime_pcm, confirm_chime_pcm, sleep_chime_pcm, wake_chime_pcm
-from config import load_settings
+from config import load_dotenv, load_settings
 from gemini_live import GeminiLiveSession, build_tools, extract_usage_cost
+from google.genai import types
 from music import YandexMusicPlayer, resolve_ru_radio
 from session_logger import SessionLogger
 from timers import TimerManager
-from wakeword import WakeWordDetector, could_be_local_command_prefix, normalize_wake_text, parse_local_command
+from wakeword import (
+    WakeWordDetector,
+    could_be_local_command_prefix,
+    normalize_wake_text,
+    parse_local_command,
+)
+
+import server
+
+
+def _make_stub_wakeword(phrases, rec=None):
+    det = object.__new__(WakeWordDetector)
+    det._phrases = [normalize_wake_text(p) for p in phrases if normalize_wake_text(p)]
+    det._cooldown_sec = 2.0
+    det._on_heard = None
+    det._lock = threading.Lock()
+    det._cooldown_until = 0.0
+    det._prev_norm = ""
+    det._prev_ts = 0.0
+    det._rec = rec
+    return det
 
 
 class TestSpeakerServer(AioHTTPTestCase):
     async def get_application(self):
-        with patch.dict(
-            "os.environ",
-            {"GEMINI_API_KEY": "test-dummy-key", "YANDEX_MUSIC_TOKEN": "", "SESSION_LOG_DIR": "", "TIMERS_FILE": "", "TAKT_BRIDGE_ENV": ""},
+        with (
+            patch.object(config, "load_dotenv"),
+            patch.dict(
+                "os.environ",
+                {
+                    "GEMINI_API_KEY": "test-dummy-key",
+                    "YANDEX_MUSIC_TOKEN": "",
+                    "TAKT_WEBHOOK_SECRET": "",
+                    "SESSION_LOG_DIR": "",
+                    "TIMERS_FILE": "",
+                    "TAKT_BRIDGE_ENV": "",
+                },
+            ),
         ):
             return server.create_app()
 
     async def test_health_idle_and_takt_webhook(self):
+        bridge = self.app[server.BRIDGE_KEY]
         resp = await self.client.get("/health")
         self.assertEqual(resp.status, 200)
         data = await resp.json()
@@ -55,8 +87,11 @@ class TestSpeakerServer(AioHTTPTestCase):
         self.assertEqual(data["aec_output_gain"], 12.0)
         self.assertEqual(data["aec_music_output_gain"], 11.0)
         self.assertEqual(data["music_idle_timeout_sec"], 10.0)
-        self.assertIn("окей гугл", data["wake_words"])
-        self.assertIn("привет гугл", data["wake_words"])
+        expected_ww = bridge.wakeword.phrases if bridge.wakeword else []
+        self.assertEqual(data["wake_words"], expected_ww)
+        if bridge.wakeword:
+            self.assertIn("окей гугл", data["wake_words"])
+            self.assertIn("привет гугл", data["wake_words"])
         self.assertIsNone(data["session_log_jsonl"])
         self.assertIsNone(data["session_log_md"])
 
@@ -66,13 +101,21 @@ class TestSpeakerServer(AioHTTPTestCase):
         self.assertFalse(music_data["ok"])
         self.assertEqual(music_data["error"], "yandex_music_token_missing")
 
-        lead_resp = await self.client.post(
-            "/webhook/takt-lead",
-            json={"source": "taktlab.ru", "task": "Telegram-бот", "contact": "@test"},
-        )
-        self.assertEqual(lead_resp.status, 200)
-        lead_data = await lead_resp.json()
-        self.assertTrue(lead_data["ok"])
+        gemini_starts = []
+        with patch.object(
+            bridge.gemini,
+            "start",
+            side_effect=lambda initial_pcm=None: gemini_starts.append(initial_pcm),
+        ):
+            lead_resp = await self.client.post(
+                "/webhook/takt-lead",
+                json={"source": "taktlab.ru", "task": "Telegram-бот", "contact": "@test"},
+            )
+            self.assertEqual(lead_resp.status, 200)
+            lead_data = await lead_resp.json()
+            self.assertTrue(lead_data["ok"])
+            self.assertEqual(len(gemini_starts), 1)
+        await bridge.deactivate_dialog(silent=True, reason="test")
 
     async def test_music_without_token(self):
         async def noop(_=None):
@@ -113,7 +156,10 @@ class TestWakeWordAndChime(unittest.TestCase):
         self.assertEqual(len(s) % 2, 0)
 
     def test_wakeword_silence(self):
-        cfg = load_settings()
+        with patch.object(config, "load_dotenv"):
+            cfg = load_settings()
+        if not cfg.vosk_model_dir.is_dir():
+            self.skipTest(f"Vosk model not found: {cfg.vosk_model_dir}")
         det = WakeWordDetector(cfg.vosk_model_dir, cfg.wake_words)
         self.assertGreater(len(det.phrases), 0)
         silence = b"\x00" * 3200
@@ -125,8 +171,7 @@ class TestWakeWordAndChime(unittest.TestCase):
         self.assertEqual(normalize_wake_text("привет гугол"), "привет гугл")
         self.assertEqual(normalize_wake_text("хэй гугла"), "хей гугл")
 
-        cfg = load_settings()
-        det = WakeWordDetector(cfg.vosk_model_dir, cfg.wake_words)
+        det = _make_stub_wakeword(config.DEFAULT_WAKE_WORDS)
         self.assertEqual(det._match(normalize_wake_text("в общем о кей гугл срабатывает")), "окей гугл")
         self.assertEqual(det._match(normalize_wake_text("ок гугл включи музыку")), "окей гугл")
         self.assertEqual(det._match(normalize_wake_text("привет гугол как дела")), "привет гугл")
@@ -551,16 +596,20 @@ class TestLocalCommandsAndCost(unittest.TestCase):
 
 class TestLocalRouterAndKeepalive(AioHTTPTestCase):
     async def get_application(self):
-        with patch.dict(
-            "os.environ",
-            {
-                "GEMINI_API_KEY": "test-dummy-key",
-                "YANDEX_MUSIC_TOKEN": "",
-                "SESSION_LOG_DIR": "",
-                "TIMERS_FILE": "",
-                "TAKT_BRIDGE_ENV": "",
-                "WS_KEEPALIVE_SEC": "1.0",
-            },
+        with (
+            patch.object(config, "load_dotenv"),
+            patch.dict(
+                "os.environ",
+                {
+                    "GEMINI_API_KEY": "test-dummy-key",
+                    "YANDEX_MUSIC_TOKEN": "",
+                    "TAKT_WEBHOOK_SECRET": "",
+                    "SESSION_LOG_DIR": "",
+                    "TIMERS_FILE": "",
+                    "TAKT_BRIDGE_ENV": "",
+                    "WS_KEEPALIVE_SEC": "1.0",
+                },
+            ),
         ):
             app = server.create_app()
             app[server.BRIDGE_KEY].settings.ws_keepalive_sec = 0.05
@@ -875,9 +924,6 @@ class TestAuditSession04PrivacyAndTuning(unittest.TestCase):
         )
 
     def test_wakeword_does_not_log_room_speech_at_info(self):
-        import threading
-        from wakeword import WakeWordDetector
-
         class FakeRec:
             def AcceptWaveform(self, _pcm):
                 return True
@@ -904,6 +950,67 @@ class TestAuditSession04PrivacyAndTuning(unittest.TestCase):
         with self.assertNoLogs("wakeword", level="INFO"):
             hit = det.feed(b"\x01\x00" * 640)
         self.assertIsNone(hit)
+
+
+class TestConfigLoading(unittest.TestCase):
+    def test_load_dotenv_bom_export_quotes_and_comments(self):
+        content = (
+            "BOM_KEY=from_bom\n"
+            "export EXPORTED_KEY=exported_val\n"
+            "UNQUOTED=hello world # inline comment\n"
+            'DOUBLE_HASH="value # keep"\n'
+            "SINGLE_HASH='single # keep'\n"
+            'QUOTED_COMMENT="quoted # ok" # trailing comment\n'
+            "INNER_QUOTES=\"'nested'\"\n"
+            "EXISTING_KEY=from_file\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            env_path = Path(tmp) / ".env"
+            env_path.write_bytes(content.encode("utf-8-sig"))
+            with patch.dict("os.environ", {"EXISTING_KEY": "from_env"}, clear=True):
+                load_dotenv(env_path)
+                self.assertEqual(os.environ["BOM_KEY"], "from_bom")
+                self.assertEqual(os.environ["EXPORTED_KEY"], "exported_val")
+                self.assertEqual(os.environ["UNQUOTED"], "hello world")
+                self.assertEqual(os.environ["DOUBLE_HASH"], "value # keep")
+                self.assertEqual(os.environ["SINGLE_HASH"], "single # keep")
+                self.assertEqual(os.environ["QUOTED_COMMENT"], "quoted # ok")
+                self.assertEqual(os.environ["INNER_QUOTES"], "'nested'")
+                self.assertEqual(os.environ["EXISTING_KEY"], "from_env")
+
+    def test_env_bool_and_settings_flags(self):
+        with patch.object(config, "load_dotenv"):
+            with patch.dict("os.environ", {}, clear=True):
+                self.assertTrue(config._env_bool("RECORD_AUDIO", True))
+                self.assertFalse(config._env_bool("RECORD_AUDIO", False))
+                cfg = load_settings()
+                self.assertIsNotNone(cfg.audio_capture_dir)
+                self.assertTrue(cfg.aec_dual_mic)
+
+            for falsy in ("0", "false", "FALSE", "off", "no"):
+                with patch.dict("os.environ", {"RECORD_AUDIO": falsy, "AEC_DUAL_MIC": falsy}, clear=True):
+                    cfg = load_settings()
+                    self.assertIsNone(cfg.audio_capture_dir)
+                    self.assertFalse(cfg.aec_dual_mic)
+
+            for truthy in ("1", "true", "TRUE", "on", "yes"):
+                with patch.dict("os.environ", {"RECORD_AUDIO": truthy, "AEC_DUAL_MIC": truthy}, clear=True):
+                    cfg = load_settings()
+                    self.assertIsNotNone(cfg.audio_capture_dir)
+                    self.assertTrue(cfg.aec_dual_mic)
+
+            with patch.dict("os.environ", {"RECORD_AUDIO": "", "AEC_DUAL_MIC": "unknown"}, clear=True):
+                cfg = load_settings()
+                self.assertIsNotNone(cfg.audio_capture_dir)
+                self.assertTrue(cfg.aec_dual_mic)
+
+    def test_ws_keepalive_clamped(self):
+        with patch.object(config, "load_dotenv"):
+            for bad in ("0", "-5", "0.2"):
+                with patch.dict("os.environ", {"WS_KEEPALIVE_SEC": bad}, clear=True):
+                    self.assertEqual(load_settings().ws_keepalive_sec, 1.0)
+            with patch.dict("os.environ", {"WS_KEEPALIVE_SEC": "15.5"}, clear=True):
+                self.assertEqual(load_settings().ws_keepalive_sec, 15.5)
 
 
 if __name__ == "__main__":
