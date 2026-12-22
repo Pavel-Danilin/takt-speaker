@@ -75,6 +75,8 @@ pip install -r requirements.txt
 
 Скачайте русскую офлайн-модель Vosk [`vosk-model-small-ru-0.22`](https://alphacephei.com/vosk/models) и распакуйте её в `server/models/vosk-model-small-ru-0.22/`.
 
+Для воспроизведения Яндекс Музыки и радио установите `ffmpeg` в `PATH` (например, `winget install Gyan.FFmpeg` на Windows или `sudo apt install ffmpeg` на Linux).
+
 Скопируйте `server/.env.example` в `server/.env` и укажите свой `GEMINI_API_KEY` (при необходимости также `YANDEX_MUSIC_TOKEN` и `TAKT_WEBHOOK_SECRET`).
 
 ### 3. Запуск
