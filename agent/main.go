@@ -85,6 +85,17 @@ func (w *wsClient) sendJSON(v any) error {
 	return err
 }
 
+func shouldSendMic(hwMuted, micMuted bool) bool {
+	return !hwMuted && !micMuted
+}
+
+func resolveLEDState(requested string, hwMuted, micMuted bool) string {
+	if (hwMuted || micMuted) && requested != "error" && requested != "takt_lead" {
+		return "muted"
+	}
+	return requested
+}
+
 func runLEDTest(led *LEDController) {
 	states := []string{"listening", "thinking", "speaking", "takt_lead", "muted", "idle"}
 	for _, s := range states {
@@ -128,7 +139,7 @@ func main() {
 		capTag = frameMicRef
 	}
 	audio.StartCapture(*captureDev, capChannels, func(pcm []byte) {
-		if micMuted.Load() {
+		if !shouldSendMic(hwMuted.Load(), micMuted.Load()) {
 			return
 		}
 		if err := ws.sendBinary(capTag, pcm); err != nil {
@@ -151,7 +162,7 @@ func main() {
 				led.SetState("muted")
 			} else if ev.State == "on" {
 				hwMuted.Store(false)
-				led.SetState("idle")
+				led.SetState(resolveLEDState("idle", false, micMuted.Load()))
 			}
 		}
 		_ = ws.sendJSON(ctrlMsg{Type: "button", Button: &ev})
@@ -170,7 +181,7 @@ func main() {
 
 	for {
 		log.Printf("[ws] connecting to %s ...", *serverURL)
-		led.SetState("thinking")
+		led.SetState(resolveLEDState("thinking", hwMuted.Load(), micMuted.Load()))
 		conn, _, err := websocket.DefaultDialer.Dial(*serverURL, nil)
 		if err != nil {
 			log.Printf("[ws] dial error: %v (retry in 2s)", err)
@@ -184,11 +195,7 @@ func main() {
 			return conn.WriteControl(websocket.PongMessage, []byte(appData), time.Now().Add(2*time.Second))
 		})
 		ws.setConn(conn)
-		if hwMuted.Load() {
-			led.SetState("muted")
-		} else {
-			led.SetState("idle")
-		}
+		led.SetState(resolveLEDState("idle", hwMuted.Load(), micMuted.Load()))
 		_ = ws.sendJSON(ctrlMsg{Type: "hello", Device: "xiaomi-as09a", Muted: hwMuted.Load() || micMuted.Load()})
 		log.Printf("[ws] connected (capture=%s ch=%d)", *captureDev, capChannels)
 
@@ -215,11 +222,7 @@ func main() {
 				}
 				switch msg.Type {
 				case "led":
-					if hwMuted.Load() && msg.State == "idle" {
-						led.SetState("muted")
-					} else {
-						led.SetState(msg.State)
-					}
+					led.SetState(resolveLEDState(msg.State, hwMuted.Load(), micMuted.Load()))
 				case "clear_voice":
 					audio.ClearVoice()
 				case "clear_music":
@@ -228,11 +231,7 @@ func main() {
 					audio.SetDuck(msg.Target)
 				case "mute_mic":
 					micMuted.Store(msg.Muted)
-					if msg.Muted {
-						led.SetState("muted")
-					} else {
-						led.SetState("idle")
-					}
+					led.SetState(resolveLEDState("idle", hwMuted.Load(), msg.Muted))
 				case "volume":
 					if msg.Set > 0 {
 						audio.SetVolume(msg.Set)

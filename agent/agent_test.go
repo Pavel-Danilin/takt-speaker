@@ -75,3 +75,52 @@ func TestVoiceEpochDiscard(t *testing.T) {
 		t.Fatalf("expected stale voice chunk to be discarded")
 	}
 }
+
+func TestShouldSendMic(t *testing.T) {
+	cases := []struct {
+		hwMuted  bool
+		micMuted bool
+		want     bool
+	}{
+		{hwMuted: false, micMuted: false, want: true},
+		{hwMuted: true, micMuted: false, want: false},
+		{hwMuted: false, micMuted: true, want: false},
+		{hwMuted: true, micMuted: true, want: false},
+	}
+	for _, tc := range cases {
+		if got := shouldSendMic(tc.hwMuted, tc.micMuted); got != tc.want {
+			t.Fatalf("shouldSendMic(%v, %v) = %v, want %v", tc.hwMuted, tc.micMuted, got, tc.want)
+		}
+	}
+}
+
+func TestResolveLEDState(t *testing.T) {
+	cases := []struct {
+		requested string
+		hwMuted   bool
+		micMuted  bool
+		want      string
+	}{
+		{requested: "idle", hwMuted: false, micMuted: false, want: "idle"},
+		{requested: "listening", hwMuted: false, micMuted: false, want: "listening"},
+		{requested: "muted", hwMuted: false, micMuted: false, want: "muted"},
+		{requested: "idle", hwMuted: true, micMuted: false, want: "muted"},
+		{requested: "listening", hwMuted: true, micMuted: false, want: "muted"},
+		{requested: "thinking", hwMuted: true, micMuted: false, want: "muted"},
+		{requested: "speaking", hwMuted: true, micMuted: false, want: "muted"},
+		{requested: "error", hwMuted: true, micMuted: false, want: "error"},
+		{requested: "takt_lead", hwMuted: true, micMuted: false, want: "takt_lead"},
+		{requested: "idle", hwMuted: false, micMuted: true, want: "muted"},
+		{requested: "listening", hwMuted: false, micMuted: true, want: "muted"},
+		{requested: "error", hwMuted: false, micMuted: true, want: "error"},
+		{requested: "takt_lead", hwMuted: false, micMuted: true, want: "takt_lead"},
+		{requested: "listening", hwMuted: true, micMuted: true, want: "muted"},
+		{requested: "takt_lead", hwMuted: true, micMuted: true, want: "takt_lead"},
+	}
+	for _, tc := range cases {
+		got := resolveLEDState(tc.requested, tc.hwMuted, tc.micMuted)
+		if got != tc.want {
+			t.Fatalf("resolveLEDState(%q, %v, %v) = %q, want %q", tc.requested, tc.hwMuted, tc.micMuted, got, tc.want)
+		}
+	}
+}
