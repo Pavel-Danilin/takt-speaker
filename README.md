@@ -1,116 +1,115 @@
-# TAKT Speaker (`v0.1`) — Xiaomi Mi Smart Speaker (AS09A / L09G) × Gemini 4 Live
+# TAKT Speaker (`v0.2`) — Xiaomi Mi Smart Speaker (L09G / AS09A) × Gemini Live × GigaChat-2 × Ollama
 
-> **Open-source firmware & full-duplex AI assistant for Xiaomi Mi Smart Speaker (`AS09A` / `L09G`) powered by Gemini 4 Live, WebRTC AEC3, offline `0 ₽` Vosk commands, Yandex Music, Russian radio, and local timers.**  
-> *Built by [TAKT Studio](https://taktlab.ru).*
-
-Превращаем бюджетную колонку **Xiaomi Mi Smart Speaker (L09G / плата AS09A)** за `1 000 – 2 500 ₽` со вторички в полноценного full-duplex ИИ-ассистента с перебиванием на полуслове, локальными командами за `0 ₽`, музыкой, радио, будильниками и приватными бизнес-интеграциями.
+> **Открытая автономная прошивка для Xiaomi Mi Smart Speaker (`L09G` RU и Global `AS09A`):** живой голосовой ИИ без ПК, планшетный и мобильный веб-пульт, **GigaChat-2** (без прокси из РФ), **домашняя Ollama** (`0 ₽`), **Gemini Live**, **Home Assistant**, Яндекс Музыка, радио, аппаратное эхоподавление и утилита установки **`takt-flasher`**.  
+> *Проект [Студии ТАКТ](https://taktlab.ru).*
 
 ---
 
-## Возможности `v0.1`
+## Что нового в `v0.2`
 
-- **Full-duplex диалог на `gemini-4-live`:** живая речь с перебиванием (`barge-in`), `Google Search Grounding`, точным временем и сохранением контекста (`SessionResumption` + `ContextWindowCompression`).
-- **Аппаратное эхоподавление WebRTC AEC3 (`ERLE ~34–48 dB`):** захват 3-канального потока `mics_loopback` (микрофоны + референс динамика) — колонка не перебивает сама себя даже поверх громкой музыки.
-- **Офлайн-роутер базовых команд за `0 ₽` (Vosk):** `тише`, `громче`, `громкость N%`, `пауза`, `продолжи`, `следующий трек`, `лайк`, `выключи музыку`, `включи музыку` выполняются локально без запросов в облако.
-- **Яндекс Музыка + 15 российских радиостанций:** плавный ducking (`0.04`) во время речи, мгновенная остановка (`~140–156 мс`), физическая кнопка `play/pause`, fallback через Radio Browser API.
-- **Локальные таймеры и будильники (`0 ₽` в ожидании):** сохранение на диск (`timers.json`), дедупликация по `HH:MM`, опциональное пробуждение музыкой или радио.
-- **Приватность по умолчанию:** в режиме ожидания фоновая речь комнаты не логируется (`DEBUG` only) и не уходит в облако; телефоны клиентов исключены из промпта и не озвучиваются вслух.
-- **Бизнес-webhook (`POST /webhook/takt-lead`):** приём входящих заявок с сайта/бота с отдельной LED-индикацией и двухуровневой озвучкой (сначала 1 короткая фраза, детали — по запросу).
-
----
-
-## Архитектура `v0.1`
-
-1. **`agent/` (Go, `GOOS=linux GOARCH=arm64`, статический бинарник ~6 МБ):**
-   - Запускается на самой колонке в `/data/ai-speaker/ai-speaker-agent`.
-   - Захватывает 3-канальный PCM `mics_loopback` (`16 kHz`), читает кнопки (`/dev/input/event0`), управляет 72-диодным кольцом (`/dev/aw20072`) и воспроизводит голос (`24 kHz`) + музыку (`48 kHz`).
-2. **`server/` (Python 3.12+, `aiohttp` + `google-genai` + `livekit` WebRTC APM + `vosk` + `yandex-music`):**
-   - Принимает WebSocket-поток от колонки, чистит эхо через WebRTC AEC3, ловит wake-word («Окей Гугл» / «Привет Гугл»), маршрутизирует 0₽-команды локально и держит сессию `gemini-4-live`.
+- **Полностью автономный Go-агент (`-mode standalone`):** всё крутится прямо внутри колонки `Xiaomi L09G` (RU и Global `AS09A`) — ПК для диалога больше не нужен.
+- **Поддержка Global `L09G` (`AS09A`, Google Cast) и RU `L09G` (Маруся):** автоопределение ревизии железа (`ALSA` / `PulseAudio`, кнопки `114`/`115`/`139`, аппаратный выключатель микрофона, 24-LED кольцо `AW20072`).
+- **Выбор ИИ в один тап:**
+  - **Gemini Live (`gemini-live-1`)** — потоковый голосовой диалог (~`1,3 с` от конца вопроса до первого слова).
+  - **GigaChat-2 (Сбер)** — работает напрямую из РФ без прокси со встроенными корневыми сертификатами Минцифры (`agent/certs/russian_trusted_ca.pem`, строгий TLS 1.2+, без `InsecureSkipVerify`).
+  - **Домашняя Ollama (`qwen2.5:7b` и др.)** — локальная нейросеть на вашем домашнем ПК в LAN (`0 ₽` за LLM, без облачных ключей на «мозг»).
+  - А также `Gemini Free`, `Yandex AI`, `OpenRouter`, `DeepSeek`.
+- **Планшетный и мобильный веб-пульт (`http://<IP_колонки>:8080`):** адаптивный интерфейс для телефона, планшета и ПК, переключение провайдеров без перезагрузки, «Моя волна» + 9 российских радиостанций, быстрые таймеры, управление умным домом, постоянная сессия входа с сохранением на диск.
+- **Аппаратное эхоподавление (NLMS AEC):** на Global `L09G` захват чистого 8-канального `hw:AMLAUGESOUND,5` (`ch0/ch1` PDM-микрофоны + `ch6/ch7` аппаратный loopback динамика `TDMOUT_C`, задержка всего `3,1 мс`, подавление эха `20–30 дБ` поверх музыки).
+- **Блокировка `/bin/mi_ota_service` на Global `L09G`:** защищает раздел `/data` от скрытой фоновой скачки `68 МБ` обновления `/data/ota.zip` и циклических перезагрузок `process_manager`/`cast_shell`.
+- **Home Assistant (локальный REST API):** прямое управление светом, розетками, телевизорами, Ambilight (включая экспертную регулировку яркости Philips), сценами и скриптами в вашей домашней сети без сторонних облаков.
+- **Утилита установки `takt-flasher` (Windows / macOS):** находит колонки в локальной сети (`SSH :22` для RU и `:2222` для Global), заливает бинарник `ai-speaker-agent`, проверяет MD5 байт-в-байт, останавливает штатные службы и `mi_ota_service`, запускает веб-панель `:8080`.
+- **Приватность по умолчанию:** тексты диалогов не пишутся в логи (`len=%d`), фоновая речь в режиме ожидания обрабатывается локально (`sherpa-onnx` wake-word), все ключи хранятся только локально на вашей колонке (`config.json`, `0600`).
 
 ---
 
-## Аппаратная подготовка (SpeakerLab)
+## Честные замеры скорости ответа (`v0.2`, Global `L09G`)
 
-1. Получение root и постоянного Dropbear SSH на Xiaomi Mi Smart Speaker (`AS09A`) выполняется по методике **SpeakerLab 1.0** (подробный гайд на Хабре: [Как я получил root и постоянный SSH на Xiaomi Mi Smart Speaker с Марусей](https://habr.com/ru/articles/1107780/)).
-2. Подпаивается 4-жильный USB дата-кабель к тест-пойнтам на обратной стороне платы (`TP39 = D+`, `TP40 = D-`, `TP88 = GND`, красный `+5V` **не подключается** — питание только от родного БП 12 В):
+Замеряли по **5 независимых прогонов** на реальной колонке в домашней сети — строго **от конца последнего слова вопроса до первого слышимого слова из динамика** (включая детектор конца фразы и `200 мс` аудиобуфера):
 
-| Пайка к плате `AS09A` | Распиновка USB-A |
-|---|---|
-| ![Пайка USB к тест-пойнтам платы AS09A](docs/images/01_pcb_usb_soldering.png) | ![Распиновка USB-A дата-кабеля](docs/images/02_usb_a_pinout.png) |
+| Режим | Медиана «конец вопроса → первое слово» | Сколько думала сама нейросеть (медиана) | Комментарий |
+|---|---:|---:|---|
+| **Gemini Live** (`gemini-live-1`) | **`1,3 с`** (`1,28–1,37 с`) | Потоковое аудио (`1,13 с`) | Единая голосовая модель без склейки STT + TTS |
+| **Домашняя Ollama** (`qwen2.5:7b`, локальный ПК) | **`3,5 с`** (`3,23–6,54 с`) | **`0,26 с`** (мин. `119 мс`) | «Мозг» локальный (`0 ₽`), озвучка облачная |
+| **GigaChat-2** (Сбер, РФ без прокси) | **`3,9 с`** (`3,31–4,63 с`) | **`0,33 с`** (`171–600 мс`) | Работает напрямую из РФ по сертификатам Минцифры |
 
-### Критичные правила безопасности на колонке
+---
 
-- **НЕ трогать и НЕ перезаписывать** `/data/speakerlab/` и `/etc/init.d/S99sysmon.sh` (иначе потеряете SSH и блокировку OTA).
-- Все свои файлы и бинарники хранить строго в **`/data/ai-speaker/`**.
-- Штатный `S97voice-agent.sh` держит `/dev/watchdog` — сразу после его остановки обязательно отправьте magic close `'V'`, иначе колонка перезагрузится через ~10 секунд:
+## Быстрая установка через `takt-flasher`
 
-```sh
-/etc/init.d/S97voice-agent.sh stop && printf 'V' > /dev/watchdog
-/etc/init.d/S95telemetry.sh stop
-/etc/init.d/S97okcall.sh stop
+> **Требование:** на колонке уже должен быть включён SSH-доступ (для RU `L09G` — порт `22`, для Global `L09G` / `AS09A` — порт `2222`). Проприетарные образы Xiaomi в репозиторий и релизы **не включены**.
+
+1. Скачайте из **[Releases (`v0.2`)](https://github.com/Pavel-Danilin/takt-speaker/releases/tag/v0.2)**:
+   - бинарник колонки: `ai-speaker-agent-linux-arm64` (переименуйте рядом с прошивальщиком в `ai-speaker-agent` или укажите путь флагом `-bin`),
+   - прошивальщик под вашу ОС: `takt-flasher-windows-amd64.exe` (Windows) или `takt-flasher-darwin-arm64` / `takt-flasher-darwin-amd64` (macOS).
+2. Запустите `takt-flasher` — откроется локальный интерфейс `http://127.0.0.1:8790`.
+3. Нажмите **«1. Найти колонку в сети»** (или введите IP вручную и выберите RU `:22` / Global `:2222`).
+4. Нажмите **«2. Установить TAKT Speaker v0.2»** — утилита проверит свободное место, зальёт бинарник с проверкой MD5, заглушит штатные службы / `mi_ota_service` и выдаст ссылку на панель **`http://<IP_колонки>:8080`**.
+
+Запуск из терминала (CLI):
+```bash
+# Поиск колонок в локальной сети
+./takt-flasher -scan
+
+# Установка на Global L09G (порт 2222)
+./takt-flasher -flash 192.168.1.50 -port 2222 -bin ./ai-speaker-agent-linux-arm64 -mode standalone
 ```
 
 ---
 
-## Быстрый старт
+## Ручная сборка из исходников
 
 ### 1. Сборка Go-агента под колонку (`linux/arm64`)
 
 ```powershell
 cd agent
 $env:GOOS="linux"; $env:GOARCH="arm64"; $env:CGO_ENABLED="0"
-go build -o ai-speaker-agent .
+go build -trimpath -ldflags "-s -w" -o ai-speaker-agent-linux-arm64 .
 ```
 
-Скопируйте бинарник на колонку в `/data/ai-speaker/ai-speaker-agent` и дайте права `chmod +x /data/ai-speaker/ai-speaker-agent`.
-
-### 2. Настройка Python-сервера
+### 2. Сборка `takt-flasher`
 
 ```powershell
-cd server
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
+cd flasher
+go build -trimpath -ldflags "-s -w" -o takt-flasher .
 ```
 
-Скачайте русскую офлайн-модель Vosk [`vosk-model-small-ru-0.22`](https://alphacephei.com/vosk/models) и распакуйте её в `server/models/vosk-model-small-ru-0.22/`.
+### 3. Аппаратная подготовка (RU `AS09A` / Global `L09G`)
 
-Для воспроизведения Яндекс Музыки и радио установите `ffmpeg` в `PATH` (например, `winget install Gyan.FFmpeg` на Windows или `sudo apt install ffmpeg` на Linux).
+- **RU-версия (Маруся):** получение root и постоянного Dropbear SSH по методике **SpeakerLab 1.0** ([подробный гайд на Хабре](https://habr.com/ru/articles/1107780/)). Пайка USB-A дата-кабеля (`TP39 = D+`, `TP40 = D-`, `TP88 = GND`, `+5V` не подключается — питание только от родного БП 12 В):
 
-Скопируйте `server/.env.example` в `server/.env` и укажите свой `GEMINI_API_KEY` (при необходимости также `YANDEX_MUSIC_TOKEN` и `TAKT_WEBHOOK_SECRET`).
+| Пайка к плате `AS09A` | Распиновка USB-A |
+|---|---|
+| ![Пайка USB к тест-пойнтам платы AS09A](docs/images/01_pcb_usb_soldering.png) | ![Распиновка USB-A дата-кабеля](docs/images/02_usb_a_pinout.png) |
 
-### 3. Запуск
+- **Global-версия (`AS09A` / Google Cast):** доступ к загрузчику и установка Dropbear SSH (`:2222`) выполняются через UART 3.3 В (`TX`/`RX`/`GND` на тест-пойнтах платы).
 
-На ПК / сервере:
-```powershell
-python server/server.py
-```
+### Критичные правила безопасности на колонке
 
-На колонке (по SSH после остановки штатного агента и разоружения watchdog):
-```sh
-nohup /data/ai-speaker/ai-speaker-agent -server ws://<IP_ВАШЕГО_ПК>:8765/ws -vol 45 -capture mics_loopback >/tmp/ai-speaker.log 2>&1 </dev/null &
-```
-
-Проверка состояния: `GET http://127.0.0.1:8765/health`.
-
-Тест входящего webhook:
-```powershell
-Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8765/webhook/takt-lead -ContentType "application/json" -Body '{"source":"website","task":"Консультация по разработке бота","contact":"@demo"}'
-```
+- **RU `L09G`:** не трогать и не перезаписывать `/data/speakerlab/` и `/etc/init.d/S99sysmon.sh`. После остановки штатного `S97voice-agent.sh` сразу отправьте magic close `'V'` в `/dev/watchdog`:
+  ```sh
+  /etc/init.d/S97voice-agent.sh stop && printf 'V' > /dev/watchdog
+  /etc/init.d/S95telemetry.sh stop
+  /etc/init.d/S97okcall.sh stop
+  ```
+- **Global `L09G`:** не трогать `/bin/watchdog` и скрипты SSH в `/data/ssh/`. Для защиты `/data` от заполнения обновлением `ota.zip` (`68 МБ`) заблокируйте `mi_ota_service`:
+  ```sh
+  killall -9 mi_ota_service process_manager cast_shell update_engine 2>/dev/null || true
+  mount --bind /system/bin/true /bin/mi_ota_service
+  rm -f /data/ota.zip
+  ```
+- **Перед передачей/продажей колонки:** обязательно выполните сброс настроек и удалите `/data/ai-speaker/config.json`, `config.json.sessions.json` и данные вашего Wi-Fi.
 
 ---
 
-## Приватность и реальная экономика (честные замеры)
+## Режим `v0.1` Bridge (Python-сервер на ПК)
 
-- **В режиме ожидания (IDLE) и на базовых командах:** **`0 ₽`** (Vosk крутится локально).
-- **Короткая серия из 3 живых диалогов:** **`1.39 ₽`** (`~0.22–1.51 ₽` за диалог).
-- **Полная 16-минутная демо-сессия из 8 многоходовых диалогов:** `76 903` токенов = **`$0.1131` ≈ `10.75 ₽`**.
-  - *Почему вышло 10.75 ₽ и как мы снижаем это до `≤ 0.50 ₽` в Этапе 2:* около половины входных токенов составил накопленный текстовый контекст (`SessionResumption` переносил историю между диалогами) + длинный промпт/схемы инструментов + удержание Live-сессии на 15-секундном таймере. В Этапе 2 ужимаем окно контекста (`4k → 2k`), сбрасываем сессию после простоя, закрываем Live сразу после `set_timer` и добавляем режим «Эконом / Live».
+Папка [`server/`](server/) сохранена для обратной совместимости: если вы хотите использовать связку «колонка → ПК с WebRTC AEC3 и Vosk», запускайте агент с флагом `-mode bridge -server ws://<IP_ПК>:8765/ws`.
 
 ---
 
 ## Дорожная карта и лицензия
 
-- Полный план Этапов 1–4 (автономная прошивка внутри `AS09A` без ПК, PWA-приложение для своих ключей и коннекторов, OTA с rollback, Multi-room): **[ROADMAP.md](ROADMAP.md)**.
+- План развития: **[ROADMAP.md](ROADMAP.md)**.
 - Лицензия: **[MIT](LICENSE)**.
 - Разработка и интеграции: **[Студия ТАКТ](https://taktlab.ru)**.

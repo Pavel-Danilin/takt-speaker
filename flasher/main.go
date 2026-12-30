@@ -1,0 +1,496 @@
+package main
+
+import (
+	"crypto/md5"
+	"encoding/hex"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"io"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+)
+
+type FoundSpeaker struct {
+	IP     string `json:"ip"`
+	Port   int    `json:"port"`
+	Model  string `json:"model"` // "ru" or "global"
+	Banner string `json:"banner"`
+}
+
+type FlashRequest struct {
+	IP         string `json:"ip"`
+	Port       int    `json:"port"`
+	SSHKey     string `json:"ssh_key"`
+	BinaryPath string `json:"binary_path"`
+	Mode       string `json:"mode"` // standalone | bridge
+	Volume     int    `json:"volume"`
+}
+
+type FlasherState struct {
+	mu      sync.Mutex
+	logs    []string
+	running bool
+	lastOK  bool
+	lastURL string
+}
+
+func (s *FlasherState) logf(format string, args ...any) {
+	line := fmt.Sprintf("[%s] %s", time.Now().Format("15:04:05"), fmt.Sprintf(format, args...))
+	log.Println(line)
+	s.mu.Lock()
+	s.logs = append(s.logs, line)
+	if len(s.logs) > 200 {
+		s.logs = s.logs[len(s.logs)-200:]
+	}
+	s.mu.Unlock()
+}
+
+func (s *FlasherState) snapshot() map[string]any {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	cp := make([]string, len(s.logs))
+	copy(cp, s.logs)
+	return map[string]any{
+		"running":  s.running,
+		"last_ok":  s.lastOK,
+		"last_url": s.lastURL,
+		"logs":     cp,
+		"os":       runtime.GOOS,
+		"arch":     runtime.GOARCH,
+	}
+}
+
+func localSubnetPrefixes() []string {
+	seen := map[string]bool{}
+	var out []string
+	ifaces, err := net.Interfaces()
+	if err != nil {
+		return out
+	}
+	for _, iface := range ifaces {
+		if iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagLoopback != 0 {
+			continue
+		}
+		addrs, err := iface.Addrs()
+		if err != nil {
+			continue
+		}
+		for _, a := range addrs {
+			ipNet, ok := a.(*net.IPNet)
+			if !ok {
+				continue
+			}
+			ip4 := ipNet.IP.To4()
+			if ip4 == nil || ip4.IsLinkLocalUnicast() {
+				continue
+			}
+			pref := fmt.Sprintf("%d.%d.%d.", ip4[0], ip4[1], ip4[2])
+			if !seen[pref] {
+				seen[pref] = true
+				out = append(out, pref)
+			}
+		}
+	}
+	return out
+}
+
+func probeDropbearSSH(ip string, port int, timeout time.Duration) (string, bool) {
+	conn, err := net.DialTimeout("tcp", net.JoinHostPort(ip, fmt.Sprintf("%d", port)), timeout)
+	if err != nil {
+		return "", false
+	}
+	defer conn.Close()
+	_ = conn.SetReadDeadline(time.Now().Add(timeout))
+	buf := make([]byte, 128)
+	n, _ := conn.Read(buf)
+	banner := strings.TrimSpace(string(buf[:n]))
+	if strings.Contains(strings.ToLower(banner), "dropbear") || strings.HasPrefix(banner, "SSH-2.0-") {
+		return banner, true
+	}
+	return "", false
+}
+
+// ScanSpeakers discovers Dropbear SSH endpoints across local /24 subnets on ports 22 (RU) and 2222 (Global).
+func ScanSpeakers(prefixes []string, timeout time.Duration) []FoundSpeaker {
+	var results []FoundSpeaker
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	sem := make(chan struct{}, 64)
+
+	for _, pref := range prefixes {
+		for host := 1; host <= 254; host++ {
+			ip := fmt.Sprintf("%s%d", pref, host)
+			for _, port := range []int{22, 2222} {
+				wg.Add(1)
+				sem <- struct{}{}
+				go func(target string, p int) {
+					defer wg.Done()
+					defer func() { <-sem }()
+					if banner, ok := probeDropbearSSH(target, p, timeout); ok {
+						model := "ru"
+						if p == 2222 {
+							model = "global"
+						}
+						mu.Lock()
+						results = append(results, FoundSpeaker{IP: target, Port: p, Model: model, Banner: banner})
+						mu.Unlock()
+					}
+				}(ip, port)
+			}
+		}
+	}
+	wg.Wait()
+	// Prioritize Dropbear banners (AS09A/L09G default SSH server)
+	sort.Slice(results, func(i, j int) bool {
+		di := strings.Contains(strings.ToLower(results[i].Banner), "dropbear")
+		dj := strings.Contains(strings.ToLower(results[j].Banner), "dropbear")
+		if di != dj {
+			return di
+		}
+		if results[i].IP != results[j].IP {
+			return results[i].IP < results[j].IP
+		}
+		return results[i].Port < results[j].Port
+	})
+	return results
+}
+
+func fileMD5(path string) (string, int64, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", 0, err
+	}
+	defer f.Close()
+	h := md5.New()
+	n, err := io.Copy(h, f)
+	if err != nil {
+		return "", 0, err
+	}
+	return hex.EncodeToString(h.Sum(nil)), n, nil
+}
+
+func defaultSSHKey() string {
+	home, _ := os.UserHomeDir()
+	return filepath.Join(home, ".ssh", "xiaomi_speaker")
+}
+
+func defaultBinaryPath() string {
+	if _, err := os.Stat("ai-speaker-agent"); err == nil {
+		p, _ := filepath.Abs("ai-speaker-agent")
+		return p
+	}
+	exeDir := filepath.Dir(os.Args[0])
+	cand := filepath.Join(exeDir, "ai-speaker-agent")
+	if _, err := os.Stat(cand); err == nil {
+		return cand
+	}
+	cand2 := filepath.Join("..", "agent", "ai-speaker-agent")
+	if _, err := os.Stat(cand2); err == nil {
+		p, _ := filepath.Abs(cand2)
+		return p
+	}
+	return cand
+}
+
+func defaultSSHKeyForPort(port int) string {
+	home, _ := os.UserHomeDir()
+	if port == 2222 {
+		return filepath.Join(home, ".ssh", "l09g_global_ecdsa")
+	}
+	return filepath.Join(home, ".ssh", "xiaomi_speaker")
+}
+
+func runSSH(keyPath, ip string, port int, remoteCmd string, stdin io.Reader) (string, error) {
+	if port <= 0 {
+		port = 22
+	}
+	args := []string{
+		"-i", keyPath,
+		"-p", fmt.Sprintf("%d", port),
+		"-o", "IdentitiesOnly=yes",
+		"-o", "ConnectTimeout=6",
+		"-o", "StrictHostKeyChecking=no",
+		"-o", "BatchMode=yes",
+		"root@" + ip,
+		remoteCmd,
+	}
+	cmd := exec.Command("ssh", args...)
+	if stdin != nil {
+		cmd.Stdin = stdin
+	}
+	out, err := cmd.CombinedOutput()
+	return strings.TrimSpace(string(out)), err
+}
+
+func (s *FlasherState) executeFlash(req FlashRequest) {
+	s.mu.Lock()
+	if s.running {
+		s.mu.Unlock()
+		return
+	}
+	s.running = true
+	s.lastOK = false
+	s.lastURL = ""
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		s.running = false
+		s.mu.Unlock()
+	}()
+
+	ip := strings.TrimSpace(req.IP)
+	port := req.Port
+	if port <= 0 {
+		port = 22
+	}
+	isGlobal := port == 2222
+	keyPath := strings.TrimSpace(req.SSHKey)
+	if keyPath == "" {
+		keyPath = defaultSSHKeyForPort(port)
+	}
+	binPath := strings.TrimSpace(req.BinaryPath)
+	if binPath == "" {
+		binPath = defaultBinaryPath()
+	}
+	mode := strings.TrimSpace(req.Mode)
+	if mode != "bridge" {
+		mode = "standalone"
+	}
+	vol := req.Volume
+	if vol < 10 || vol > 90 {
+		vol = 45
+	}
+
+	s.logf("Старт установки TAKT Speaker v0.2 → %s:%d (global=%v, mode=%s, vol=%d%%)", ip, port, isGlobal, mode, vol)
+	localMD5, size, err := fileMD5(binPath)
+	if err != nil {
+		s.logf("ОШИБКА: не найден бинарник %s: %v", binPath, err)
+		return
+	}
+	s.logf("Бинарник OK: %s (%.2f МБ, MD5 %s)", filepath.Base(binPath), float64(size)/1024/1024, localMD5)
+
+	// Step 1: Safety check (/data free space + never touch /data/speakerlab)
+	checkOut, err := runSSH(keyPath, ip, port, "uname -m; df -m /data | tail -n 1; test -d /data/speakerlab && echo SPEAKERLAB_OK || echo NO_SPEAKERLAB", nil)
+	if err != nil {
+		s.logf("ОШИБКА SSH: %v (%s)", err, checkOut)
+		return
+	}
+	s.logf("Плата ответила:\n%s", checkOut)
+
+	// Step 2: Upload via raw SSH cat pipe (works without scp/sftp).
+	// On Global L09G /tmp is noexec, so stage directly inside /data/ai-speaker/.
+	stagePath := "/tmp/ai-speaker-agent.new"
+	if isGlobal {
+		stagePath = "/data/ai-speaker/ai-speaker-agent.new"
+	}
+	s.logf("Заливаю прошивку через SSH pipe → %s ...", stagePath)
+	f, err := os.Open(binPath)
+	if err != nil {
+		s.logf("ОШИБКА открытия бинарника: %v", err)
+		return
+	}
+	uploadOut, err := runSSH(keyPath, ip, port, "mkdir -p /data/ai-speaker && cat > "+stagePath, f)
+	_ = f.Close()
+	if err != nil {
+		s.logf("ОШИБКА заливки: %v (%s)", err, uploadOut)
+		return
+	}
+
+	// Step 3: MD5 readback verification (avoid awk since Global L09G BusyBox lacks it)
+	md5Out, err := runSSH(keyPath, ip, port, "md5sum "+stagePath, nil)
+	remoteMD5 := ""
+	if fields := strings.Fields(md5Out); len(fields) > 0 {
+		remoteMD5 = fields[0]
+	}
+	if err != nil || !strings.EqualFold(remoteMD5, localMD5) {
+		s.logf("ОШИБКА MD5! локальный=%s, на плате=%s (%v)", localMD5, md5Out, err)
+		return
+	}
+	s.logf("MD5 совпал байт-в-байт: %s", localMD5)
+
+	// Step 4: Backup previous binary, stop stock assistant + OTA updater, launch v0.2
+	var startCmd string
+	if isGlobal {
+		startCmd = fmt.Sprintf(
+			"cp /data/ai-speaker/ai-speaker-agent /tmp/ai-speaker-agent.prev.bak 2>/dev/null || true; killall ai-speaker-agent 2>/dev/null || true; /bin/stop cast_receiver 2>/dev/null || true; /bin/stop iot_audio 2>/dev/null || true; /bin/stop panel_service 2>/dev/null || true; /bin/stop input_service 2>/dev/null || true; /bin/stop mute_service 2>/dev/null || true; /bin/stop ota_service 2>/dev/null || true; /bin/stop collectd 2>/dev/null || true; killall -9 process_manager cast_shell crash_uploader iot_audio_capture update_engine mi_ota_service 2>/dev/null || true; mount --bind /system/bin/true /bin/mi_ota_service 2>/dev/null || true; rm -f /data/ota.zip 2>/dev/null || true; sleep 1; amixer cset numid=4 on >/dev/null 2>&1 || true; mv %s /data/ai-speaker/ai-speaker-agent; chmod 755 /data/ai-speaker/ai-speaker-agent; cd /data/ai-speaker; HOME=/data/ai-speaker nohup /data/ai-speaker/ai-speaker-agent -mode %s -vol %d -web :8080 >/tmp/ai-speaker.log 2>&1 </dev/null & sleep 3; ps | grep ai-speaker-agent | grep -v grep",
+			stagePath, mode, vol,
+		)
+	} else {
+		startCmd = fmt.Sprintf(
+			"mkdir -p /data/ai-speaker; mv /data/ai-speaker/ai-speaker-agent.bak /tmp/ai-speaker-agent.prev.bak 2>/dev/null || true; cp /data/ai-speaker/ai-speaker-agent /tmp/ai-speaker-agent.prev.bak 2>/dev/null || true; killall ai-speaker-agent 2>/dev/null || true; /etc/init.d/S97voice-agent.sh stop >/dev/null 2>&1 || true; /etc/init.d/S95telemetry.sh stop >/dev/null 2>&1 || true; killall telemetryd voice-agent okcall 2>/dev/null || true; printf 'V' > /dev/watchdog 2>/dev/null || true; sleep 1; mv %s /data/ai-speaker/ai-speaker-agent; chmod 755 /data/ai-speaker/ai-speaker-agent; nohup /data/ai-speaker/ai-speaker-agent -mode %s -vol %d -web :8080 >/tmp/ai-speaker.log 2>&1 </dev/null & sleep 3; ps | grep '[a]i-speaker-agent'",
+			stagePath, mode, vol,
+		)
+	}
+	startOut, err := runSSH(keyPath, ip, port, startCmd, nil)
+	if err != nil {
+		s.logf("ОШИБКА запуска: %v (%s)", err, startOut)
+		return
+	}
+	s.logf("Процесс запущен:\n%s", startOut)
+
+	// Step 5: Verify HTTP health on :8080/api/status
+	panelURL := fmt.Sprintf("http://%s:8080", ip)
+	client := &http.Client{Timeout: 4 * time.Second}
+	resp, err := client.Get(panelURL + "/api/status")
+	if err != nil {
+		s.logf("ВНИМАНИЕ: панель %s ещё не ответила (%v) — проверь /tmp/ai-speaker.log", panelURL, err)
+		return
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == 200 {
+		s.mu.Lock()
+		s.lastOK = true
+		s.lastURL = panelURL
+		s.mu.Unlock()
+		s.logf("ГОТОВО! Панель колонки жива: %s", panelURL)
+	} else {
+		s.logf("ВНИМАНИЕ: /api/status вернул HTTP %d", resp.StatusCode)
+	}
+}
+
+const uiHTML = `<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>TAKT Flasher · AS09A</title>
+<style>
+  body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:#0b0d12; color:#f4f3ef; padding:32px 16px; }
+  .wrap { max-width:720px; margin:0 auto; }
+  h1 { margin:0 0 6px; font-size:26px; letter-spacing:-0.02em; }
+  p { margin:0 0 22px; color:#a4a7b2; font-size:14px; }
+  .card { background:#14171f; border:1px solid rgba(255,255,255,0.09); border-radius:18px; padding:22px; margin-bottom:16px; }
+  label { display:block; font-size:13px; color:#a4a7b2; margin-bottom:6px; }
+  input, select { width:100%; box-sizing:border-box; padding:11px 13px; border-radius:10px; border:1px solid rgba(255,255,255,0.14); background:#0d1016; color:#f4f3ef; font-size:15px; margin-bottom:12px; }
+  .row { display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
+  button { padding:11px 18px; border-radius:11px; border:0; font-size:14px; font-weight:600; cursor:pointer; background:#f08b5a; color:#111; }
+  button.sec { background:#232836; color:#f4f3ef; border:1px solid rgba(255,255,255,0.12); }
+  pre { background:#090b0f; border:1px solid rgba(255,255,255,0.08); border-radius:12px; padding:14px; font-size:12.5px; line-height:1.5; max-height:300px; overflow:auto; white-space:pre-wrap; margin:0; color:#d2d6e0; }
+  .found { margin-top:10px; display:flex; gap:8px; flex-wrap:wrap; }
+  a.open { display:inline-block; margin-top:12px; color:#34d399; font-weight:600; text-decoration:none; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>TAKT Flasher · v0.2</h1>
+  <p>Однокнопочная установка автономной прошивки на Xiaomi Mi Smart Speaker (L09G / AS09A) с включённым SSH. Проприетарные образы Xiaomi не вшиты.</p>
+  <div class="card">
+    <div class="row" style="margin-bottom:10px;">
+      <button class="sec" onclick="scan()">1. Найти колонку в сети</button>
+      <span id="scanInfo" style="font-size:13px;color:#a4a7b2;"></span>
+    </div>
+    <div class="found" id="found"></div>
+    <div style="margin-top:14px;">
+      <label>IP-адрес колонки</label>
+      <input id="ip" value="" placeholder="Например: 192.168.1.50 (или нажми «Найти колонку»)" />
+      <label>Версия / порт SSH</label>
+      <select id="port">
+        <option value="22">Xiaomi L09G RU (порт 22, Маруся)</option>
+        <option value="2222">Xiaomi L09G Global (порт 2222, Google Cast)</option>
+      </select>
+      <label>Путь к SSH-ключу</label>
+      <input id="sshKey" value="" placeholder="По умолчанию ~/.ssh/xiaomi_speaker (RU) или l09g_global_ecdsa (Global)" />
+      <label>Режим работы</label>
+      <select id="mode">
+        <option value="standalone">Автономный (без ПК — Gemini / OpenRouter / Ollama / радио)</option>
+        <option value="bridge">Bridge v0.1 (через Python-сервер на ПК)</option>
+      </select>
+      <button onclick="flash()">2. Установить TAKT Speaker v0.2</button>
+      <div id="doneLink"></div>
+    </div>
+  </div>
+  <div class="card">
+    <pre id="logs">Готов к работе. Нажми «Найти колонку в сети» или введи IP вручную.</pre>
+  </div>
+</div>
+<script>
+async function scan(){
+  document.getElementById('scanInfo').textContent='Сканирую подсеть...';
+  const r = await fetch('/api/scan'); const d = await r.json();
+  document.getElementById('scanInfo').textContent='Найдено: '+d.length;
+  const f = document.getElementById('found'); f.innerHTML='';
+  d.forEach(x=>{
+    const b = document.createElement('button');
+    const lbl = (x.model === 'global' ? 'Global' : 'RU') + ' · ' + x.ip + ':' + (x.port||22);
+    b.className='sec'; b.textContent=lbl+' ('+x.banner.slice(0,18)+')';
+    b.onclick=()=>{ document.getElementById('ip').value=x.ip; document.getElementById('port').value=String(x.port||22); };
+    f.appendChild(b);
+  });
+}
+async function flash(){
+  const body = {ip:document.getElementById('ip').value, port:Number(document.getElementById('port').value)||22, ssh_key:document.getElementById('sshKey').value, mode:document.getElementById('mode').value, volume:45};
+  await fetch('/api/flash',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  poll();
+}
+async function poll(){
+  const r = await fetch('/api/status'); const d = await r.json();
+  if(d.logs.length) document.getElementById('logs').textContent=d.logs.join('\n');
+  if(d.last_ok && d.last_url){
+    document.getElementById('doneLink').innerHTML='<a class="open" target="_blank" href="'+d.last_url+'">Открыть панель колонки → '+d.last_url+'</a>';
+  }
+}
+setInterval(poll, 1200);
+</script>
+</body>
+</html>`
+
+func main() {
+	listen := flag.String("listen", "127.0.0.1:8790", "Local UI listen address")
+	cliScan := flag.Bool("scan", false, "Scan LAN for Dropbear SSH speakers and exit")
+	cliFlash := flag.String("flash", "", "CLI mode: speaker IP to flash immediately")
+	cliPort := flag.Int("port", 22, "SSH port (22 for RU L09G, 2222 for Global L09G)")
+	sshKey := flag.String("key", "", "Path to SSH private key (auto-selected by port if empty)")
+	binPath := flag.String("bin", defaultBinaryPath(), "Path to ai-speaker-agent linux/arm64 binary")
+	mode := flag.String("mode", "standalone", "Agent mode: standalone or bridge")
+	flag.Parse()
+
+	st := &FlasherState{}
+	if *cliScan {
+		found := ScanSpeakers(localSubnetPrefixes(), 350*time.Millisecond)
+		b, _ := json.MarshalIndent(found, "", "  ")
+		fmt.Println(string(b))
+		return
+	}
+	if *cliFlash != "" {
+		st.executeFlash(FlashRequest{IP: *cliFlash, Port: *cliPort, SSHKey: *sshKey, BinaryPath: *binPath, Mode: *mode, Volume: 45})
+		return
+	}
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = w.Write([]byte(uiHTML))
+	})
+	mux.HandleFunc("/api/status", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(st.snapshot())
+	})
+	mux.HandleFunc("/api/scan", func(w http.ResponseWriter, r *http.Request) {
+		found := ScanSpeakers(localSubnetPrefixes(), 300*time.Millisecond)
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(found)
+	})
+	mux.HandleFunc("/api/flash", func(w http.ResponseWriter, r *http.Request) {
+		var req FlashRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, "bad json", http.StatusBadRequest)
+			return
+		}
+		go st.executeFlash(req)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	})
+
+	fmt.Printf("TAKT Flasher UI: http://%s\n", *listen)
+	log.Fatal(http.ListenAndServe(*listen, mux))
+}

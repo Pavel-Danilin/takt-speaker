@@ -9,6 +9,9 @@ content_log/sessions/
 **/__pycache__/
 *.pyc
 agent/ai-speaker-agent
+agent/ai-speaker-agent*
+flasher/dist/
+*.exe
 *.wav
 *.mp4
 *.log
