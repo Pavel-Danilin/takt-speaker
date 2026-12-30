@@ -271,7 +271,7 @@ func (s *FlasherState) executeFlash(req FlashRequest) {
 		vol = 45
 	}
 
-	s.logf("Старт установки TAKT Speaker v0.2 → %s:%d (global=%v, mode=%s, vol=%d%%)", ip, port, isGlobal, mode, vol)
+	s.logf("Старт установки TAKT Speaker v0.2.1 → %s:%d (global=%v, mode=%s, vol=%d%%)", ip, port, isGlobal, mode, vol)
 	localMD5, size, err := fileMD5(binPath)
 	if err != nil {
 		s.logf("ОШИБКА: не найден бинарник %s: %v", binPath, err)
@@ -382,7 +382,7 @@ const uiHTML = `<!DOCTYPE html>
 </head>
 <body>
 <div class="wrap">
-  <h1>TAKT Flasher · v0.2</h1>
+  <h1>TAKT Flasher · v0.2.1</h1>
   <p>Однокнопочная установка автономной прошивки на Xiaomi Mi Smart Speaker (L09G / AS09A) с включённым SSH. Проприетарные образы Xiaomi не вшиты.</p>
   <div class="card">
     <div class="row" style="margin-bottom:10px;">
@@ -405,7 +405,7 @@ const uiHTML = `<!DOCTYPE html>
         <option value="standalone">Автономный (без ПК — Gemini / OpenRouter / Ollama / радио)</option>
         <option value="bridge">Bridge v0.1 (через Python-сервер на ПК)</option>
       </select>
-      <button onclick="flash()">2. Установить TAKT Speaker v0.2</button>
+      <button onclick="flash()">2. Установить TAKT Speaker v0.2.1</button>
       <div id="doneLink"></div>
     </div>
   </div>

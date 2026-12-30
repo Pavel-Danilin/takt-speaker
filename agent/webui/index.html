@@ -376,19 +376,20 @@
       color: var(--accent); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     }
 
-    /* 4 Quick Control Tiles */
+    /* Quick Control Tiles */
     .tiles-grid {
       display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 12px; flex: 1; align-items: stretch;
+      gap: 12px; flex: 0 0 auto; align-content: start; align-items: stretch;
     }
     .tile {
       border-radius: var(--radius-lg);
       background: var(--surface); border: 1px solid var(--border);
-      padding: 16px 18px; min-height: 108px;
+      padding: 16px 18px; min-height: 112px; min-width: 0;
       display: flex; flex-direction: column; justify-content: space-between; gap: 10px;
       text-align: left;
       transition: background 140ms var(--ease), border-color 140ms var(--ease);
     }
+    .tile.wide { grid-column: 1 / -1; min-height: 92px; }
     .tile:hover { background: var(--surface-high); }
     .tile.scene { background: var(--secondary-bg); }
     .tile.scene.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
@@ -587,6 +588,63 @@
     .modal h2 { margin: 0 0 8px; font-size: 19px; }
     .modal p { margin: 0 0 16px; font-size: 14px; color: var(--text-muted); }
 
+    /* Native <dialog> for Scene Builder (Modern Web Guidance) */
+    dialog.scene-dialog {
+      width: min(560px, calc(100vw - 28px)); max-height: calc(100dvh - 36px);
+      overflow: auto; padding: 22px; border-radius: 20px;
+      border: 1px solid var(--border-strong); background: var(--surface); color: var(--text);
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+    }
+    dialog.scene-dialog:modal { overscroll-behavior: contain; }
+    dialog.scene-dialog::backdrop {
+      background: rgba(6, 7, 10, 0.72); backdrop-filter: blur(10px);
+      overflow: hidden; overscroll-behavior: contain;
+    }
+    dialog.scene-dialog h1 { margin: 0 0 6px; font-size: 18px; font-weight: 680; }
+    .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; flex-wrap: wrap; }
+
+    /* Universal Smart Home, Scenes, Presets, Custom Radio */
+    .filter-row { display: flex; flex-wrap: wrap; gap: 7px; margin-bottom: 12px; }
+    .ha-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(215px, 1fr)); gap: 10px; }
+    .ha-item {
+      padding: 12px 13px; border-radius: 14px; border: 1px solid var(--border); min-width: 0;
+      background: var(--surface-low); display: flex; flex-direction: column; gap: 8px;
+      transition: border-color 120ms var(--ease), background 120ms var(--ease);
+    }
+    .ha-item.on { border-color: var(--accent); background: var(--accent-soft); }
+    .ha-item-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+    .ha-name { font-size: 13.5px; font-weight: 620; line-height: 1.25; word-break: break-word; }
+    .ha-meta { font-size: 11.5px; color: var(--text-muted); margin-top: 2px; }
+    .ha-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: auto; min-width: 0; }
+    .ha-foot .hint { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+    .star-btn {
+      min-width: 32px; height: 32px; border-radius: 9px; border: 1px solid var(--border);
+      background: var(--surface); color: var(--text-muted); font-size: 15px; line-height: 1;
+      display: inline-grid; place-items: center; padding: 0; flex-shrink: 0;
+    }
+    .star-btn.pinned { color: var(--accent); border-color: var(--accent); background: var(--accent-soft); }
+    .scene-list { display: flex; flex-direction: column; gap: 9px; }
+    .scene-item {
+      padding: 12px 14px; border-radius: 14px; border: 1px solid var(--border);
+      background: var(--surface-low); display: flex; align-items: center; justify-content: space-between;
+      gap: 10px; flex-wrap: wrap; min-width: 0;
+    }
+    .scene-info { min-width: 140px; flex: 1; }
+    .scene-btns { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .action-row {
+      display: grid; grid-template-columns: 126px minmax(0, 1fr) 118px 34px; gap: 6px;
+      align-items: center; margin-bottom: 8px;
+    }
+    @media (max-width: 560px) { .action-row { grid-template-columns: 1fr 1fr; } }
+    textarea.input { font-family: inherit; min-height: 82px; padding: 10px 13px; resize: vertical; line-height: 1.45; }
+    select.input { font-family: inherit; appearance: auto; }
+    input[type="range"] { accent-color: var(--accent); }
+    .preset-row { display: flex; flex-wrap: wrap; gap: 7px; margin-bottom: 12px; }
+    .check-row { display: flex; align-items: center; gap: 8px; font-size: 13.5px; color: var(--text); margin: 10px 0; cursor: pointer; }
+    .check-row input { width: 17px; height: 17px; accent-color: var(--accent); }
+    .main, .screen, .grid-2 > *, .card, .stack, .home-right { min-width: 0; }
+    .chat-box { margin-top: auto; }
+
     .toast {
       position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%) translateY(14px);
       padding: 10px 18px; border-radius: 999px; background: var(--surface-high);
@@ -620,15 +678,18 @@
 
     /* PHONE (< 700px, 390x844): everything fits cleanly in 1 screen + 3-tab bottom bar */
     @media (max-width: 699px) {
-      .app { grid-template-columns: 1fr; }
+      .app { grid-template-columns: minmax(0, 1fr); }
       .sidebar { display: none; }
-      .main { padding: 12px 14px calc(82px + env(safe-area-inset-bottom)); gap: 12px; min-height: 100dvh; }
-      .mobile-brand { display: block; font-size: 16px; }
+      .main { padding: 12px 14px calc(82px + env(safe-area-inset-bottom)); gap: 12px; min-height: 100dvh; max-width: 100vw; }
+      .topbar { flex-wrap: wrap; gap: 8px; }
+      .mobile-brand { display: block; font-size: 15.5px; white-space: nowrap; }
       .page-title { display: none; }
-      .topbar-left { gap: 8px; flex: 1; }
-      .status-pill { font-size: 11.5px; padding: 5px 10px; gap: 6px; }
-      .icon-btn { width: 36px; height: 36px; }
-      .home-grid { grid-template-columns: 1fr; gap: 12px; }
+      .topbar-left { gap: 8px; flex: 1 1 auto; min-width: 0; }
+      .topbar-right { flex-shrink: 0; gap: 6px; }
+      .status-pill { font-size: 11px; padding: 4px 9px; gap: 5px; min-width: 0; max-width: 100%; overflow: hidden; }
+      .status-pill span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .icon-btn { width: 34px; height: 34px; }
+      .home-grid { grid-template-columns: minmax(0, 1fr); gap: 12px; }
       .home-right { gap: 12px; }
       .stage-card { padding: 12px 14px 14px; gap: 10px; border-radius: 20px; }
       .stage-top { font-size: 11.5px; }
@@ -648,8 +709,9 @@
       .timer-big { font-size: 18px; }
       .chat-input { min-height: 44px; font-size: 14px; }
       .chat-send { width: 44px; height: 44px; }
-      .grid-2, .provider-grid { grid-template-columns: 1fr; }
-      .card { padding: 16px; border-radius: 18px; }
+      .grid-2, .provider-grid, .ha-grid { grid-template-columns: minmax(0, 1fr); }
+      .card { padding: 15px; border-radius: 18px; }
+      .card-head { flex-wrap: wrap; gap: 8px; }
 
       .tabbar {
         position: fixed; left: 0; right: 0; bottom: 0; z-index: 40;
@@ -817,24 +879,8 @@
             </div>
 
             <!-- 4 Quick Control Tiles -->
-            <div class="tiles-grid">
-              <button class="tile" id="tileHue" type="button" onclick="toggleHue()">
-                <div class="tile-top">
-                  <span class="tile-title">Свет</span>
-                  <svg class="tile-ico blue" id="tileHueIco" viewBox="0 0 24 24" fill="currentColor"><path d="M9 21h6v-1H9v1zm3-19a7 7 0 0 0-4 12.7V17a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1v-2.3A7 7 0 0 0 12 2z"/></svg>
-                </div>
-                <div class="tile-val" id="tileHueVal">Выкл</div>
-                <div class="tile-desc" id="tileHueDesc">Лампа Hue</div>
-              </button>
-
-              <button class="tile scene" id="tileScene" type="button" onclick="toggleScene()">
-                <div class="tile-top">
-                  <span class="tile-title">Режим съёмки</span>
-                  <svg class="tile-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="6" width="14" height="12" rx="2"/><path d="M16 10l6-3v10l-6-3z"/></svg>
-                </div>
-                <div class="tile-val" id="tileSceneVal">Готова</div>
-                <div class="tile-desc" id="tileSceneDesc">Лампа + ТВ + Ambilight</div>
-              </button>
+            <div class="tiles-grid" id="homeTilesGrid">
+              <div id="homeSmartTiles" style="display:contents;"></div>
 
               <div class="tile" role="group" aria-label="Режим ИИ">
                 <div class="tile-top">
@@ -844,11 +890,11 @@
                 <div class="ai-chips">
                   <button class="ai-chip" type="button" data-qprov="gemini_live" onclick="quickModel('gemini_live','gemini-live-1')">Быстрый разговор</button>
                   <button class="ai-chip" type="button" data-qprov="gigachat" onclick="quickModel('gigachat','GigaChat-2')">Без VPN</button>
-                  <button class="ai-chip" type="button" data-qprov="ollama" onclick="quickModel('ollama','qwen2.5:7b','http://192.168.1.100:11434')">Мой ПК</button>
+                  <button class="ai-chip" type="button" data-qprov="ollama" onclick="quickModel('ollama', state.providerModels.ollama || 'qwen2.5:7b', state.providerURLs.ollama || 'http://192.168.1.100:11434')">Мой ПК</button>
                 </div>
               </div>
 
-              <div class="tile" role="group" aria-label="Таймер">
+              <div class="tile" id="homeTimerTile" role="group" aria-label="Таймер">
                 <div class="tile-top">
                   <span class="tile-title">Таймер</span>
                   <div style="display:flex;gap:5px;">
@@ -876,78 +922,131 @@
 
       <!-- SCREEN 2: ДОМ -->
       <section class="screen" id="screen-homecontrol">
-        <div class="card" style="background:var(--secondary-bg);border-color:var(--border-strong);">
-          <div class="card-head" style="margin-bottom:8px;">
-            <div>
-              <h2 class="card-title" style="color:var(--secondary-fg);">Режим съёмки</h2>
-              <div class="hint" style="margin-top:3px;">Лампа Hue (синий) · Гирлянда (тёплый) · ТВ Philips Ambilight</div>
+        <div class="grid-2">
+          <!-- Home Assistant Connection -->
+          <div class="card">
+            <div class="card-head">
+              <h2 class="card-title">Home Assistant</h2>
+              <span class="badge" id="haStatusBadge">Не подключён</span>
             </div>
-            <button class="btn btn-primary" id="sceneBtnBig" type="button" onclick="toggleScene()">Включить сцену</button>
+            <p class="hint" style="margin:0 0 12px;">Подключи свой умный дом — колонка подтянет реальные лампы, розетки, телевизоры и сцены. Отметь нужные ★, чтобы вынести их на Главную.</p>
+            <div class="field">
+              <label for="haUrl">Адрес Home Assistant</label>
+              <input class="input" id="haUrl" type="text" placeholder="http://192.168.1.50:8123" />
+            </div>
+            <div class="field">
+              <label for="haToken">Токен доступа (Long-Lived Access Token)</label>
+              <input class="input" id="haToken" type="password" autocomplete="new-password" placeholder="Вставь токен из профиля Home Assistant" />
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button class="btn btn-primary" type="button" onclick="saveHomeAssistant()">Сохранить и подключить</button>
+              <button class="btn" type="button" onclick="fetchHAEntities(true)">Обновить устройства</button>
+            </div>
+          </div>
+
+          <!-- Custom User Scenes -->
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h2 class="card-title">Мои сценарии</h2>
+                <div class="hint" style="margin-top:2px;">Работают по кнопке и голосовой фразе (0 ₽, офлайн)</div>
+              </div>
+              <button class="btn btn-primary btn-sm" type="button" onclick="openSceneDialog()">+ Сценарий</button>
+            </div>
+            <div class="scene-list" id="customScenesList">
+              <div class="empty">Пока нет своих сценариев. Нажми «+ Сценарий», чтобы собрать «Доброе утро», «Кино» или «Ухожу из дома».</div>
+            </div>
           </div>
         </div>
 
-        <div class="grid-2">
-          <div class="card">
-            <div class="card-head">
-              <h2 class="card-title">Philips Hue Bloom</h2>
-              <span class="badge ok" id="hueBadge">Через ПК · ~0,2 с</span>
-            </div>
-            <div class="switch-row">
+        <!-- Live HA Entities -->
+        <div class="card" id="haEntitiesCard">
+          <div class="card-head">
+            <h2 class="card-title">Устройства умного дома</h2>
+            <span class="badge" id="haCountBadge">0 устройств</span>
+          </div>
+          <div class="filter-row" id="haFilterRow">
+            <button class="led-chip active" type="button" data-hafilter="all" onclick="setHAFilter('all')">Все</button>
+            <button class="led-chip" type="button" data-hafilter="light" onclick="setHAFilter('light')">Свет</button>
+            <button class="led-chip" type="button" data-hafilter="switch" onclick="setHAFilter('switch')">Розетки</button>
+            <button class="led-chip" type="button" data-hafilter="scene" onclick="setHAFilter('scene')">Сцены</button>
+            <button class="led-chip" type="button" data-hafilter="media_player" onclick="setHAFilter('media_player')">Медиа</button>
+          </div>
+          <div class="ha-grid" id="haEntitiesGrid">
+            <div class="empty">Укажи адрес и токен Home Assistant выше и нажми «Сохранить и подключить».</div>
+          </div>
+        </div>
+
+        <!-- Local PC Bridge / BLE Studio Devices (shown ONLY when bridge/BLE is configured or Expert Mode is on) -->
+        <div id="bridgeLegacySection" class="stack hidden">
+          <div class="card" style="background:var(--secondary-bg);border-color:var(--border-strong);">
+            <div class="card-head" style="margin-bottom:8px;">
               <div>
-                <div class="switch-title">Питание лампы</div>
-                <div class="switch-sub">Постоянное Bluetooth-подключение</div>
+                <h2 class="card-title" style="color:var(--secondary-fg);">Режим съёмки (локальный мост)</h2>
+                <div class="hint" style="margin-top:3px;">Лампа Hue · Гирлянда · ТВ Philips Ambilight</div>
               </div>
-              <button class="switch" type="button" role="switch" aria-checked="false" id="huePower" onclick="toggleHue()"></button>
-            </div>
-            <div class="swatch-row" id="hueSwatches">
-              <button class="swatch" type="button" data-hue-col="yellow" style="background:#FBBF24" aria-label="Тёплый"></button>
-              <button class="swatch active" type="button" data-hue-col="blue" style="background:#3B82F6" aria-label="Синий"></button>
-              <button class="swatch" type="button" data-hue-col="purple" style="background:#A855F7" aria-label="Фиолетовый"></button>
-              <button class="swatch" type="button" data-hue-col="green" style="background:#10B981" aria-label="Зелёный"></button>
-              <button class="swatch" type="button" data-hue-col="white" style="background:#F5F5F4" aria-label="Белый"></button>
+              <button class="btn btn-primary" id="sceneBtnBig" type="button" onclick="toggleScene()">Включить сцену</button>
             </div>
           </div>
 
-          <div class="card">
-            <div class="card-head">
-              <h2 class="card-title">Умная гирлянда</h2>
-              <span class="badge ok">Напрямую с платы</span>
-            </div>
-            <div class="switch-row">
-              <div>
-                <div class="switch-title">Питание гирлянды</div>
-                <div class="switch-sub">SurpLife Bluetooth</div>
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-head">
+                <h2 class="card-title">Philips Hue Bloom</h2>
+                <span class="badge ok" id="hueBadge">Через ПК · ~0,2 с</span>
               </div>
-              <button class="switch" type="button" role="switch" aria-checked="false" id="garlandPower" onclick="toggleGarland()"></button>
+              <div class="switch-row">
+                <div>
+                  <div class="switch-title">Питание лампы</div>
+                  <div class="switch-sub">Постоянное Bluetooth-подключение</div>
+                </div>
+                <button class="switch" type="button" role="switch" aria-checked="false" id="huePower" onclick="toggleHue()"></button>
+              </div>
+              <div class="swatch-row" id="hueSwatches">
+                <button class="swatch" type="button" data-hue-col="yellow" style="background:#FBBF24" aria-label="Тёплый"></button>
+                <button class="swatch active" type="button" data-hue-col="blue" style="background:#3B82F6" aria-label="Синий"></button>
+                <button class="swatch" type="button" data-hue-col="purple" style="background:#A855F7" aria-label="Фиолетовый"></button>
+                <button class="swatch" type="button" data-hue-col="green" style="background:#10B981" aria-label="Зелёный"></button>
+                <button class="swatch" type="button" data-hue-col="white" style="background:#F5F5F4" aria-label="Белый"></button>
+              </div>
             </div>
-            <div class="swatch-row" id="garlandSwatches">
-              <button class="swatch active" type="button" data-gar-col="yellow" style="background:#F59E0B" aria-label="Тёплый"></button>
-              <button class="swatch" type="button" data-gar-col="blue" style="background:#3B82F6" aria-label="Синий"></button>
-              <button class="swatch" type="button" data-gar-col="green" style="background:#10B981" aria-label="Зелёный"></button>
-              <button class="swatch" type="button" data-gar-col="purple" style="background:#A855F7" aria-label="Фиолетовый"></button>
-            </div>
-          </div>
 
-          <div class="card">
-            <div class="card-head">
-              <h2 class="card-title">ТВ Philips Ambilight</h2>
-              <span class="badge" id="ambBriLabel">20%</span>
+            <div class="card">
+              <div class="card-head">
+                <h2 class="card-title">Умная гирлянда</h2>
+                <span class="badge ok">Напрямую с платы</span>
+              </div>
+              <div class="switch-row">
+                <div>
+                  <div class="switch-title">Питание гирлянды</div>
+                  <div class="switch-sub">SurpLife Bluetooth</div>
+                </div>
+                <button class="switch" type="button" role="switch" aria-checked="false" id="garlandPower" onclick="toggleGarland()"></button>
+              </div>
+              <div class="swatch-row" id="garlandSwatches">
+                <button class="swatch active" type="button" data-gar-col="yellow" style="background:#F59E0B" aria-label="Тёплый"></button>
+                <button class="swatch" type="button" data-gar-col="blue" style="background:#3B82F6" aria-label="Синий"></button>
+                <button class="swatch" type="button" data-gar-col="green" style="background:#10B981" aria-label="Зелёный"></button>
+                <button class="swatch" type="button" data-gar-col="purple" style="background:#A855F7" aria-label="Фиолетовый"></button>
+              </div>
             </div>
-            <p class="hint" style="margin:0 0 10px;">Яркость и цвет подсветки (сразу применяется и сохраняется для «Режима съёмки»).</p>
-            <div class="slider-row" style="margin-bottom:10px;">
-              <input type="range" id="ambSlider" min="5" max="100" step="5" value="20" oninput="document.getElementById('ambBriLabel').textContent=this.value+'%'" onchange="setAmbilight(true, state.ambColor, Number(this.value))" aria-label="Яркость Ambilight" />
+
+            <div class="card">
+              <div class="card-head">
+                <h2 class="card-title">ТВ Philips Ambilight</h2>
+                <span class="badge" id="ambBriLabel">20%</span>
+              </div>
+              <p class="hint" style="margin:0 0 10px;">Яркость и цвет подсветки (сохраняется для «Режима съёмки»).</p>
+              <div class="slider-row" style="margin-bottom:10px;">
+                <input type="range" id="ambSlider" min="5" max="100" step="5" value="20" oninput="document.getElementById('ambBriLabel').textContent=this.value+'%'" onchange="setAmbilight(true, state.ambColor, Number(this.value))" aria-label="Яркость Ambilight" />
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <button class="btn" type="button" onclick="setAmbilight(true, 'blue')">Синий</button>
+                <button class="btn" type="button" onclick="setAmbilight(true, 'orange')">Оранжевый</button>
+                <button class="btn" type="button" onclick="setAmbilight(true, 'purple')">Фиолетовый</button>
+                <button class="btn" type="button" onclick="setAmbilight(false)">Выкл</button>
+              </div>
             </div>
-            <div class="row" style="gap:8px;margin-bottom:12px;flex-wrap:wrap;">
-              <button class="btn" type="button" onclick="setAmbilight(true, 'blue')">Синий</button>
-              <button class="btn" type="button" onclick="setAmbilight(true, 'orange')">Оранжевый</button>
-              <button class="btn" type="button" onclick="setAmbilight(true, 'purple')">Фиолетовый</button>
-              <button class="btn" type="button" onclick="setAmbilight(false)">Выкл</button>
-            </div>
-            <div class="field" style="margin-bottom:10px;">
-              <label for="haUrl">Адрес Home Assistant</label>
-              <input class="input" id="haUrl" type="text" placeholder="http://192.168.1.x:8124" />
-            </div>
-            <button class="btn" type="button" onclick="saveConfig()">Сохранить адрес</button>
           </div>
         </div>
       </section>
@@ -955,35 +1054,89 @@
       <!-- SCREEN 3: НАСТРОЙКИ -->
       <section class="screen" id="screen-settings">
         <div class="grid-2">
-          <!-- AI Providers -->
-          <div class="card">
-            <div class="card-head">
-              <h2 class="card-title">Режим и модель ИИ</h2>
-              <span class="badge ok" id="activeProvBadge">Активна: GigaChat-2</span>
+          <div class="stack">
+            <!-- AI Providers -->
+            <div class="card">
+              <div class="card-head">
+                <h2 class="card-title">Режим и модель ИИ</h2>
+                <span class="badge ok" id="activeProvBadge">Активна: GigaChat-2</span>
+              </div>
+              <div class="provider-grid" id="providerGrid"></div>
+              <div class="field">
+                <label for="aiModel">Модель</label>
+                <input class="input" id="aiModel" type="text" placeholder="GigaChat-2" />
+              </div>
+              <div class="field" id="aiKeyField">
+                <label for="aiKey" id="aiKeyLabel">API-ключ</label>
+                <input class="input" id="aiKey" type="password" autocomplete="new-password" placeholder="Оставь пустым, чтобы сохранить текущий" />
+              </div>
+              <div class="field" id="aiBaseUrlField">
+                <label for="aiBaseUrl">Адрес сервера (для локального ПК / совместимых API)</label>
+                <input class="input" id="aiBaseUrl" type="text" placeholder="http://192.168.1.100:11434" />
+              </div>
+              <div class="field" id="aiFolderIdField">
+                <label for="aiFolderId">Folder ID (только для Yandex AI)</label>
+                <input class="input" id="aiFolderId" type="text" placeholder="b1g..." />
+              </div>
+              <div class="hint" id="aiProvHint" style="margin-bottom:12px;"></div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <button class="btn btn-primary" type="button" onclick="saveConfig()">Сохранить</button>
+                <button class="btn" type="button" id="testProvBtn" onclick="testProvider()">Проверить модель</button>
+              </div>
+              <div class="test-box" id="testProvResult"></div>
             </div>
-            <div class="provider-grid" id="providerGrid"></div>
-            <div class="field">
-              <label for="aiModel">Модель</label>
-              <input class="input" id="aiModel" type="text" placeholder="GigaChat-2" />
+
+            <!-- Assistant Personality & Voice -->
+            <div class="card">
+              <div class="card-head">
+                <h2 class="card-title">Характер и голос</h2>
+                <span class="badge ok" id="voiceBadge">Авто</span>
+              </div>
+              <div class="preset-row" id="presetRow">
+                <button class="led-chip active" type="button" data-preset="default" onclick="selectPreset('default')">Дружелюбный ТАКТ</button>
+                <button class="led-chip" type="button" data-preset="concise" onclick="selectPreset('concise')">Коротко и по делу</button>
+                <button class="led-chip" type="button" data-preset="kids" onclick="selectPreset('kids')">Сказочник (детям)</button>
+                <button class="led-chip" type="button" data-preset="custom" onclick="selectPreset('custom')">Свой</button>
+              </div>
+              <div class="field">
+                <label for="assistantPrompt">Инструкция для ассистента</label>
+                <textarea class="input" id="assistantPrompt" maxlength="1200" placeholder="Опиши, как колонка должна общаться (стиль, длина ответа, обращение)…"></textarea>
+              </div>
+              <div class="field">
+                <label for="voiceSelect">Голос озвучки (Gemini Live и TTS)</label>
+                <select class="input" id="voiceSelect">
+                  <option value="auto">Авто (Fola для Live / Leda для озвучки)</option>
+                  <option value="Fola">Fola — живой женский</option>
+                  <option value="Leda">Leda — тёплый женский</option>
+                  <option value="Aoede">Aoede — мягкий женский</option>
+                  <option value="Kore">Kore — спокойный женский</option>
+                  <option value="Puck">Puck — бодрый мужской</option>
+                  <option value="Fenrir">Fenrir — глубокий мужской</option>
+                  <option value="Charon">Charon — сдержанный мужской</option>
+                </select>
+              </div>
+              <button class="btn btn-primary" type="button" onclick="saveAssistantProfile()">Сохранить характер и голос</button>
             </div>
-            <div class="field" id="aiKeyField">
-              <label for="aiKey" id="aiKeyLabel">API-ключ</label>
-              <input class="input" id="aiKey" type="password" autocomplete="new-password" placeholder="Оставь пустым, чтобы сохранить текущий" />
+
+            <!-- Music & Custom Radio Stations -->
+            <div class="card">
+              <div class="card-head">
+                <h2 class="card-title">Музыка и свои радиостанции</h2>
+                <span class="badge" id="ymStatusBadge">Яндекс не подключён</span>
+              </div>
+              <div class="field">
+                <label for="ymToken">Токен Яндекс Музыки (для «Моей волны» и лайков)</label>
+                <input class="input" id="ymToken" type="password" autocomplete="new-password" placeholder="Вставь OAuth-токен (оставь пустым, чтобы не менять)" />
+              </div>
+              <button class="btn" type="button" onclick="saveYMToken()" style="margin-bottom:16px;">Сохранить токен музыки</button>
+              <div class="switch-title" style="margin-bottom:8px;">Свои интернет-радиостанции (MP3-потоки)</div>
+              <div class="timer-list" id="customStationsList" style="margin-bottom:10px;"></div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <input class="input" id="newStationTitle" type="text" placeholder="Название (напр. Лоу-фай)" style="flex:1;min-width:130px;" />
+                <input class="input" id="newStationUrl" type="url" placeholder="https://…/stream.mp3" style="flex:1.6;min-width:170px;" />
+                <button class="btn btn-primary btn-sm" type="button" onclick="addCustomStation()">+ Добавить</button>
+              </div>
             </div>
-            <div class="field" id="aiBaseUrlField">
-              <label for="aiBaseUrl">Адрес сервера (для локального ПК / совместимых API)</label>
-              <input class="input" id="aiBaseUrl" type="text" placeholder="http://192.168.1.100:11434" />
-            </div>
-            <div class="field" id="aiFolderIdField">
-              <label for="aiFolderId">Folder ID (только для Yandex AI)</label>
-              <input class="input" id="aiFolderId" type="text" placeholder="b1g..." />
-            </div>
-            <div class="hint" id="aiProvHint" style="margin-bottom:12px;"></div>
-            <div style="display:flex;gap:8px;flex-wrap:wrap;">
-              <button class="btn btn-primary" type="button" onclick="saveConfig()">Сохранить</button>
-              <button class="btn" type="button" id="testProvBtn" onclick="testProvider()">Проверить модель</button>
-            </div>
-            <div class="test-box" id="testProvResult"></div>
           </div>
 
           <div class="stack">
@@ -1019,8 +1172,17 @@
                 <div class="led-grid" id="ledGrid"></div>
               </div>
               <div style="padding:12px 0;border-bottom:1px solid var(--border);">
-                <div class="switch-title" style="margin-bottom:4px;">Фразы активации (локально, 0 ₽)</div>
-                <div class="hint">«Эй, железяка» · «Шеф, приём» · «Такт» · «Окей, гугл» · «Маруся, подвинься» · «Алиса, подвинься»</div>
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+                  <div class="switch-title">Чувствительность микрофона</div>
+                  <span class="badge" id="micSensLabel">Обычная · 50%</span>
+                </div>
+                <input type="range" id="micSensRange" min="10" max="100" step="5" value="50" style="width:100%;" oninput="updateMicSensLabel(this.value)" onchange="saveMicSensitivity(this.value)" aria-label="Чувствительность микрофона" />
+                <div class="hint" style="margin-top:4px;">Выше — слышит тише и дальше; ниже — меньше ложных срабатываний в шуме.</div>
+              </div>
+              <div style="padding:12px 0;border-bottom:1px solid var(--border);">
+                <div class="switch-title" style="margin-bottom:6px;">Фразы активации (локально, 0 ₽)</div>
+                <div class="led-grid" id="wakePhrasesGrid"></div>
+                <div class="hint" style="margin-top:6px;">Нажми на фразу, чтобы включить или выключить отклик (минимум одна должна остаться активной).</div>
               </div>
               <div style="padding-top:14px;">
                 <div class="field" id="curPinWrap" style="display:none;">
@@ -1059,7 +1221,7 @@
                 <button class="btn btn-sm" type="button" onclick="saveConfig()" style="margin-bottom:14px;">Сохранить прокси</button>
                 <div class="switch-title" style="margin-bottom:6px;">Расходы по моделям</div>
                 <div class="timer-list" id="modelCostList"><div class="empty">Пока нет диалогов</div></div>
-                <p class="hint" id="devNotesText" style="margin-top:12px;">Версия агента: v0.2</p>
+                <p class="hint" id="devNotesText" style="margin-top:12px;">Версия агента: v0.2.1</p>
               </div>
             </div>
           </div>
@@ -1095,6 +1257,34 @@
       <button class="btn btn-primary" type="button" style="width:100%;" onclick="submitLoginPin()">Войти</button>
     </div>
   </div>
+
+  <!-- Native Scene Builder Modal Dialog -->
+  <dialog class="scene-dialog" id="sceneDialog" closedby="any" aria-labelledby="sceneDialogTitle">
+    <h1 id="sceneDialogTitle">Новый сценарий</h1>
+    <p class="hint" style="margin:0 0 14px;">Собери шаги — сценарий запустится по кнопке в пульте и по голосовой фразе без затрат на ИИ.</p>
+    <input type="hidden" id="scEditId" />
+    <div class="field">
+      <label for="scName">Название сценария</label>
+      <input class="input" id="scName" type="text" placeholder="Например, Доброе утро или Кино" autofocus />
+    </div>
+    <div class="field">
+      <label for="scVoice">Голосовая фраза (необязательно)</label>
+      <input class="input" id="scVoice" type="text" placeholder="Например, включи кино" />
+    </div>
+    <label class="check-row">
+      <input type="checkbox" id="scPinHome" checked />
+      <span>Закрепить плиткой на Главной</span>
+    </label>
+    <div style="display:flex;justify-content:space-between;align-items:center;margin:12px 0 8px;">
+      <div class="switch-title">Действия</div>
+      <button class="btn btn-sm" type="button" onclick="addSceneActionRow()">+ Действие</button>
+    </div>
+    <div id="sceneActionsBox"></div>
+    <div class="dialog-actions">
+      <button class="btn" type="button" onclick="closeSceneDialog()">Отмена</button>
+      <button class="btn btn-primary" type="button" onclick="saveSceneFromDialog()">Сохранить сценарий</button>
+    </div>
+  </dialog>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
@@ -1160,6 +1350,17 @@
     const ICO_MIC = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v1a7 7 0 0 0 14 0v-1M12 18v4"/></svg>';
     const ICO_MIC_OFF = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="2" y1="2" x2="22" y2="22"/><path d="M9 9v3a3 3 0 0 0 5.12 2.12M15 9.34V5a3 3 0 0 0-5.94-.6M19 10v1a7 7 0 0 1-.82 3.28M5 10v1a7 7 0 0 0 10.6 6"/></svg>';
 
+    const PRESET_TEXTS = {
+      default: 'Ты — дружелюбный голосовой ассистент ТАКТ внутри умной колонки. Отвечай коротко (1–3 предложения), по-русски, на «ты».',
+      concise: 'Отвечай максимально коротко (1 предложение, без воды и вступлений), по-русски, на «ты».',
+      kids: 'Ты — добрый и весёлый помощник для детей и семьи. Говори простыми словами, умеешь рассказывать короткие сказки и загадывать загадки.',
+    };
+
+    const DOMAIN_LABELS = {
+      light: 'Свет', switch: 'Розетка', scene: 'Сцена', script: 'Скрипт',
+      media_player: 'Медиа', climate: 'Климат', vacuum: 'Пылесос', fan: 'Вентилятор', cover: 'Шторы',
+    };
+
     const state = {
       live: false, configLoaded: false, csrf: '', pinRequired: false, authenticated: true,
       screen: 'home', modelID: 'xiaomi-l09g',
@@ -1167,9 +1368,22 @@
       provider: 'gigachat', savedProvider: 'gigachat', model: 'GigaChat-2',
       providerHasKey: {}, providerKeyMasked: {}, providerModels: {}, providerURLs: {},
       geminiActive: false, radioPlaying: false, radioStation: '',
-      ymAvailable: true, ymActive: false, ymTrack: '',
+      ymAvailable: false, ymActive: false, ymTrack: '',
       stations: ['Европа Плюс', 'Ретро FM', 'Наше Радио', 'Радио Джаз', 'Бизнес FM', 'Релакс FM'],
+      customStations: [],
       timers: [], huePower: false, hueColor: 'blue', garlandPower: false, sceneOn: false,
+      haConfigured: false, bridgeConfigured: false, haEntities: [], haEntitiesLoaded: false, haFilter: 'all',
+      smartFavorites: [], customScenes: [], sceneActiveMap: {},
+      assistantPreset: 'default', systemPrompt: '', voiceName: 'auto',
+      micSensitivity: 50,
+      wakeCatalog: [
+        { id: 'эй железяка', label: 'Эй, железяка' },
+        { id: 'окей такт', label: 'Окей, Такт' },
+        { id: 'шеф прием', label: 'Шеф, приём' },
+        { id: 'слушай леда', label: 'Слушай, Леда' },
+        { id: 'маруся подвинься', label: 'Маруся, подвинься' },
+      ],
+      wakePhrases: [],
       chat: [],
       demoTimers: [{ id: 'demo-1', label: 'Пример', remaining_sec: 252 }],
     };
@@ -1513,19 +1727,539 @@
     }
     $('volRange').addEventListener('input', (e) => setVolumeLocal(e.target.value, false));
 
-    /* Smart Home live controls */
+    /* Smart Home live controls (Universal Home Assistant + User Scenes + Optional Bridge) */
+    function renderBridgeVisibility() {
+      const el = $('bridgeLegacySection');
+      if (el) el.classList.toggle('hidden', !(state.bridgeConfigured || state.expert));
+    }
+
+    function renderHomeSmartTiles() {
+      const box = $('homeSmartTiles');
+      if (!box) return;
+      const tiles = [];
+
+      // 1. Pinned custom user scenes
+      for (const sc of state.customScenes) {
+        if (!sc.pin_to_home) continue;
+        const isOn = !!state.sceneActiveMap[sc.id];
+        const sub = sc.voice_phrase ? `«${sc.voice_phrase}»` : `${(sc.actions || []).length} действ.`;
+        tiles.push(`<button class="tile scene ${isOn ? 'on' : ''}" type="button" onclick="runCustomScene('${esc(sc.id)}')">
+          <div class="tile-top">
+            <span class="tile-title">${esc(sc.name)}</span>
+            <svg class="tile-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+          </div>
+          <div class="tile-val">${isOn ? 'Активна' : 'Запустить'}</div>
+          <div class="tile-desc">${esc(sub)}</div>
+        </button>`);
+      }
+
+      // 2. Starred Home Assistant entities
+      const byId = {};
+      for (const e of state.haEntities) byId[e.entity_id] = e;
+      for (const eid of state.smartFavorites) {
+        const ent = byId[eid];
+        const name = ent ? ent.name : eid;
+        const dom = ent ? ent.domain : eid.split('.')[0];
+        const isOn = ent && (ent.state === 'on' || ent.state === 'playing' || ent.state === 'open');
+        const valText = dom === 'scene' || dom === 'script' ? 'Запустить' : (isOn ? 'Вкл' : (ent ? 'Выкл' : 'HA'));
+        const descText = DOMAIN_LABELS[dom] || dom;
+        tiles.push(`<button class="tile ${isOn ? 'on' : ''}" type="button" onclick="toggleHAEntity('${esc(eid)}')">
+          <div class="tile-top">
+            <span class="tile-title">${esc(name)}</span>
+            <svg class="tile-ico ${isOn ? 'blue' : 'off'}" viewBox="0 0 24 24" fill="currentColor"><path d="M9 21h6v-1H9v1zm3-19a7 7 0 0 0-4 12.7V17a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1v-2.3A7 7 0 0 0 12 2z"/></svg>
+          </div>
+          <div class="tile-val">${esc(valText)}</div>
+          <div class="tile-desc">${esc(descText)}</div>
+        </button>`);
+      }
+
+      // 3. Studio legacy tiles ONLY when personal PC bridge / BLE lamps are configured and no custom tiles pinned
+      if (tiles.length === 0 && state.bridgeConfigured) {
+        const hueName = state.hueColor === 'yellow' ? 'Тёплый' : state.hueColor === 'purple' ? 'Фиолетовый' : state.hueColor === 'green' ? 'Зелёный' : state.hueColor === 'white' ? 'Белый' : 'Синий';
+        tiles.push(`<button class="tile ${state.huePower ? 'on' : ''}" type="button" onclick="toggleHue()">
+          <div class="tile-top">
+            <span class="tile-title">Свет</span>
+            <svg class="tile-ico ${state.huePower ? 'blue' : 'off'}" viewBox="0 0 24 24" fill="currentColor"><path d="M9 21h6v-1H9v1zm3-19a7 7 0 0 0-4 12.7V17a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1v-2.3A7 7 0 0 0 12 2z"/></svg>
+          </div>
+          <div class="tile-val">${state.huePower ? hueName : 'Выкл'}</div>
+          <div class="tile-desc">${state.huePower ? 'Лампа Hue · Включена' : 'Лампа Hue'}</div>
+        </button>`);
+        tiles.push(`<button class="tile scene ${state.sceneOn ? 'on' : ''}" type="button" onclick="toggleScene()">
+          <div class="tile-top">
+            <span class="tile-title">Режим съёмки</span>
+            <svg class="tile-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="6" width="14" height="12" rx="2"/><path d="M16 10l6-3v10l-6-3z"/></svg>
+          </div>
+          <div class="tile-val">${state.sceneOn ? 'В эфире' : 'Готова'}</div>
+          <div class="tile-desc">${state.sceneOn ? 'Лампа + ТВ + Ambilight вкл' : 'Лампа + ТВ + Ambilight'}</div>
+        </button>`);
+      }
+
+      box.innerHTML = tiles.join('');
+      const timerTile = $('homeTimerTile');
+      if (timerTile) timerTile.classList.toggle('wide', (tiles.length % 2) === 1);
+    }
+
     function renderSmartUI() {
-      $('tileHue').classList.toggle('on', state.huePower);
-      $('tileHueIco').className = state.huePower ? 'tile-ico blue' : 'tile-ico off';
-      const hueName = state.hueColor === 'yellow' ? 'Тёплый' : state.hueColor === 'purple' ? 'Фиолетовый' : state.hueColor === 'green' ? 'Зелёный' : state.hueColor === 'white' ? 'Белый' : 'Синий';
-      $('tileHueVal').textContent = state.huePower ? hueName : 'Выкл';
-      $('tileHueDesc').textContent = state.huePower ? 'Лампа Hue · Включена' : 'Лампа Hue';
-      $('huePower').setAttribute('aria-checked', String(state.huePower));
-      $('garlandPower').setAttribute('aria-checked', String(state.garlandPower));
-      $('tileScene').classList.toggle('on', state.sceneOn);
-      $('tileSceneVal').textContent = state.sceneOn ? 'В эфире' : 'Готова';
-      $('tileSceneDesc').textContent = state.sceneOn ? 'Лампа + ТВ + Ambilight вкл' : 'Лампа + ТВ + Ambilight';
-      $('sceneBtnBig').textContent = state.sceneOn ? 'Выключить сцену' : 'Включить сцену';
+      if ($('huePower')) $('huePower').setAttribute('aria-checked', String(state.huePower));
+      if ($('garlandPower')) $('garlandPower').setAttribute('aria-checked', String(state.garlandPower));
+      if ($('sceneBtnBig')) $('sceneBtnBig').textContent = state.sceneOn ? 'Выключить сцену' : 'Включить сцену';
+      renderBridgeVisibility();
+      renderHomeSmartTiles();
+      renderCustomScenesList();
+      renderHAEntities();
+    }
+
+    function setHAFilter(f) {
+      state.haFilter = f;
+      document.querySelectorAll('[data-hafilter]').forEach((b) => b.classList.toggle('active', b.dataset.hafilter === f));
+      renderHAEntities();
+    }
+
+    function renderHAEntities() {
+      const grid = $('haEntitiesGrid');
+      const cnt = $('haCountBadge');
+      if (!grid) return;
+      const all = state.haEntities || [];
+      if (cnt) cnt.textContent = all.length + ' устр.';
+      if (!all.length) {
+        grid.innerHTML = state.haConfigured
+          ? '<div class="empty">Устройства пока не загружены — нажми «Обновить устройства» выше.</div>'
+          : '<div class="empty">Укажи адрес и токен Home Assistant выше и нажми «Сохранить и подключить».</div>';
+        return;
+      }
+      const list = state.haFilter === 'all' ? all : all.filter((e) => {
+        if (state.haFilter === 'scene') return e.domain === 'scene' || e.domain === 'script';
+        return e.domain === state.haFilter;
+      });
+      if (!list.length) {
+        grid.innerHTML = '<div class="empty">В этой категории устройств не найдено.</div>';
+        return;
+      }
+      const favSet = new Set(state.smartFavorites || []);
+      grid.innerHTML = list.map((e) => {
+        const isOn = e.state === 'on' || e.state === 'playing' || e.state === 'open';
+        const isActionOnly = e.domain === 'scene' || e.domain === 'script';
+        const pinned = favSet.has(e.entity_id);
+        const domLbl = DOMAIN_LABELS[e.domain] || e.domain;
+        const stLbl = isActionOnly ? 'Сценарий' : (isOn ? 'Включено' : (e.state === 'off' ? 'Выключено' : e.state));
+        return `<div class="ha-item ${isOn ? 'on' : ''}">
+          <div class="ha-item-top">
+            <div>
+              <div class="ha-name">${esc(e.name)}</div>
+              <div class="ha-meta">${esc(domLbl)} · ${esc(stLbl)}</div>
+            </div>
+            <button class="star-btn ${pinned ? 'pinned' : ''}" type="button" title="Закрепить на Главной" aria-label="Закрепить на Главной" onclick="toggleSmartFavorite('${esc(e.entity_id)}')">${pinned ? '★' : '☆'}</button>
+          </div>
+          <div class="ha-foot">
+            <span class="hint">${esc(e.entity_id)}</span>
+            <button class="btn btn-sm ${isOn ? 'btn-primary' : ''}" type="button" onclick="toggleHAEntity('${esc(e.entity_id)}')">${isActionOnly ? 'Запустить' : (isOn ? 'Выкл' : 'Вкл')}</button>
+          </div>
+        </div>`;
+      }).join('');
+    }
+
+    async function saveHomeAssistant() {
+      const url = $('haUrl').value.trim();
+      const tok = $('haToken').value.trim();
+      const payload = { ha_url: url };
+      if (tok) payload.ha_token = tok;
+      if (!state.live) {
+        state.haConfigured = !!url;
+        state.haEntities = [
+          { entity_id: 'light.living_room', domain: 'light', name: 'Свет в гостиной', state: 'on' },
+          { entity_id: 'switch.kettle', domain: 'switch', name: 'Чайник на кухне', state: 'off' },
+          { entity_id: 'scene.cinema', domain: 'scene', name: 'Кино вечером', state: 'scening' },
+        ];
+        $('haStatusBadge').textContent = 'Демо · 3 устр.'; $('haStatusBadge').className = 'badge ok';
+        renderSmartUI(); showToast('Демо: Home Assistant подключён'); return;
+      }
+      try {
+        const r = await apiFetch('/api/config', { method: 'POST', body: JSON.stringify(payload) });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) { showToast(humanizeErr(d.error)); return; }
+        $('haToken').value = '';
+        await loadConfig();
+        await fetchHAEntities(true);
+      } catch (e) { if (e.message !== 'auth') showToast('Нет связи с колонкой'); }
+    }
+
+    async function fetchHAEntities(notify) {
+      if (!state.live) { renderHAEntities(); return; }
+      try {
+        const r = await fetch('/api/ha/entities', { cache: 'no-store' });
+        const d = await r.json().catch(() => ({}));
+        state.haConfigured = !!d.configured;
+        state.haEntitiesLoaded = true;
+        if (!d.configured) {
+          state.haEntities = [];
+          $('haStatusBadge').textContent = 'Не подключён'; $('haStatusBadge').className = 'badge';
+        } else if (!d.ok) {
+          $('haStatusBadge').textContent = 'Ошибка связи'; $('haStatusBadge').className = 'badge warn';
+          if (notify) showToast(d.error || 'Не удалось подключиться к Home Assistant');
+        } else {
+          state.haEntities = Array.isArray(d.entities) ? d.entities : [];
+          $('haStatusBadge').textContent = `Подключён · ${state.haEntities.length}`; $('haStatusBadge').className = 'badge ok';
+          if (notify) showToast(`Найдено устройств: ${state.haEntities.length}`);
+        }
+        renderSmartUI();
+      } catch (e) { if (notify) showToast('Нет связи с колонкой'); }
+    }
+
+    async function toggleHAEntity(entityId) {
+      const ent = state.haEntities.find((x) => x.entity_id === entityId);
+      const isActionOnly = ent && (ent.domain === 'scene' || ent.domain === 'script');
+      const action = isActionOnly ? 'activate' : 'toggle';
+      if (!state.live) {
+        if (ent && !isActionOnly) ent.state = ent.state === 'on' ? 'off' : 'on';
+        renderSmartUI(); showToast('Демо: ' + (ent ? ent.name : entityId)); return;
+      }
+      try {
+        const r = await apiFetch('/api/ha/action', { method: 'POST', body: JSON.stringify({ entity_id: entityId, action }) });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) { showToast(humanizeErr(d.error)); return; }
+        showToast(ent ? ent.name + ': готово' : 'Выполнено');
+        setTimeout(() => fetchHAEntities(false), 350);
+      } catch (e) { if (e.message !== 'auth') showToast('Нет связи с колонкой'); }
+    }
+
+    async function toggleSmartFavorite(entityId) {
+      const set = new Set(state.smartFavorites || []);
+      if (set.has(entityId)) set.delete(entityId);
+      else {
+        if (set.size >= 4) { showToast('На Главной помещается до 4 устройств'); return; }
+        set.add(entityId);
+      }
+      state.smartFavorites = Array.from(set);
+      renderSmartUI();
+      if (!state.live) { showToast('Демо: обновлено на Главной'); return; }
+      try {
+        const r = await apiFetch('/api/config', { method: 'POST', body: JSON.stringify({ smart_favorites: state.smartFavorites }) });
+        if (!r.ok) showToast('Не удалось сохранить избранное');
+        else showToast('Обновлено на Главной');
+      } catch (e) {}
+    }
+
+    /* Custom Scenes Builder */
+    function renderCustomScenesList() {
+      const el = $('customScenesList');
+      if (!el) return;
+      const list = state.customScenes || [];
+      if (!list.length) {
+        el.innerHTML = '<div class="empty">Пока нет своих сценариев. Нажми «+ Сценарий», чтобы собрать «Доброе утро», «Кино» или «Ухожу из дома».</div>';
+        return;
+      }
+      el.innerHTML = list.map((sc) => {
+        const voiceHint = sc.voice_phrase ? `Фраза: «${esc(sc.voice_phrase)}» · ` : '';
+        return `<div class="scene-item">
+          <div class="scene-info">
+            <div class="ha-name">${esc(sc.name)}</div>
+            <div class="ha-meta">${voiceHint}${(sc.actions || []).length} действ.</div>
+          </div>
+          <div class="scene-btns">
+            <button class="btn btn-primary btn-sm" type="button" onclick="runCustomScene('${esc(sc.id)}', true)">Вкл</button>
+            <button class="btn btn-sm" type="button" onclick="runCustomScene('${esc(sc.id)}', false)">Выкл</button>
+            <button class="star-btn ${sc.pin_to_home ? 'pinned' : ''}" type="button" title="Закрепить на Главной" onclick="toggleScenePin('${esc(sc.id)}')">${sc.pin_to_home ? '★' : '☆'}</button>
+            <button class="btn btn-sm" type="button" title="Изменить" onclick="openSceneDialog('${esc(sc.id)}')">✎</button>
+            <button class="btn btn-sm" type="button" title="Удалить" onclick="deleteCustomScene('${esc(sc.id)}')">✕</button>
+          </div>
+        </div>`;
+      }).join('');
+    }
+
+    function openSceneDialog(editId) {
+      const dlg = $('sceneDialog');
+      if (!dlg) return;
+      const sc = editId ? state.customScenes.find((x) => x.id === editId) : null;
+      $('sceneDialogTitle').textContent = sc ? 'Редактировать сценарий' : 'Новый сценарий';
+      $('scEditId').value = sc ? sc.id : '';
+      $('scName').value = sc ? sc.name : '';
+      $('scVoice').value = sc ? (sc.voice_phrase || '') : '';
+      $('scPinHome').checked = sc ? !!sc.pin_to_home : true;
+      const box = $('sceneActionsBox');
+      box.innerHTML = '';
+      const actions = (sc && Array.isArray(sc.actions) && sc.actions.length) ? sc.actions : [{ kind: state.haEntities.length ? 'ha_service' : 'radio', service: 'turn_on' }];
+      actions.forEach((a) => addSceneActionRow(a));
+      dlg.showModal();
+    }
+
+    function closeSceneDialog() {
+      const dlg = $('sceneDialog');
+      if (dlg && dlg.open) dlg.close();
+    }
+
+    function buildSceneActionTargetHTML(kind, act) {
+      if (kind === 'ha_service') {
+        const opts = (state.haEntities || []).map((e) =>
+          `<option value="${esc(e.entity_id)}" ${act.entity_id === e.entity_id ? 'selected' : ''}>${esc(e.name)} (${esc(e.entity_id)})</option>`
+        ).join('');
+        const entSel = opts
+          ? `<select class="input sc-ent">${opts}</select>`
+          : `<input class="input sc-ent" type="text" value="${esc(act.entity_id || '')}" placeholder="light.kitchen" />`;
+        const svc = act.service || 'turn_on';
+        return `${entSel}<select class="input sc-svc" style="width:110px;">
+          <option value="turn_on" ${svc === 'turn_on' ? 'selected' : ''}>Включить</option>
+          <option value="turn_off" ${svc === 'turn_off' ? 'selected' : ''}>Выключить</option>
+          <option value="toggle" ${svc === 'toggle' ? 'selected' : ''}>Переключить</option>
+        </select>`;
+      }
+      if (kind === 'radio') {
+        const opts = (state.stations || []).map((st) =>
+          `<option value="${esc(st)}" ${act.value === st ? 'selected' : ''}>${esc(st)}</option>`
+        ).join('');
+        return `<select class="input sc-val">${opts}</select><span class="hint" style="width:110px;">Станция</span>`;
+      }
+      if (kind === 'volume') {
+        return `<input class="input sc-val" type="number" min="10" max="95" value="${esc(act.value || '40')}" placeholder="40" /><span class="hint" style="width:110px;">% громк.</span>`;
+      }
+      return `<span class="hint sc-val">Остановить радио и музыку</span><span style="width:110px;"></span>`;
+    }
+
+    function addSceneActionRow(act) {
+      act = act || { kind: state.haEntities.length ? 'ha_service' : 'radio', service: 'turn_on' };
+      const row = document.createElement('div');
+      row.className = 'action-row';
+      const fill = (kind) => {
+        row.innerHTML = `<select class="input sc-kind">
+          <option value="ha_service" ${kind === 'ha_service' ? 'selected' : ''}>Устройство</option>
+          <option value="radio" ${kind === 'radio' ? 'selected' : ''}>Радио</option>
+          <option value="volume" ${kind === 'volume' ? 'selected' : ''}>Громкость</option>
+          <option value="stop_media" ${kind === 'stop_media' ? 'selected' : ''}>Стоп музыки</option>
+        </select>${buildSceneActionTargetHTML(kind, act)}<button class="btn btn-sm" type="button" aria-label="Удалить шаг" onclick="this.parentElement.remove()">✕</button>`;
+        row.querySelector('.sc-kind').addEventListener('change', (e) => fill(e.target.value));
+      };
+      fill(act.kind || 'ha_service');
+      $('sceneActionsBox').appendChild(row);
+    }
+
+    async function persistCustomScenes(toastText) {
+      renderSmartUI();
+      if (!state.live) { showToast(toastText || 'Демо: сценарии обновлены'); return true; }
+      try {
+        const r = await apiFetch('/api/config', { method: 'POST', body: JSON.stringify({ custom_scenes: state.customScenes }) });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) { showToast(humanizeErr(d.error)); return false; }
+        state.customScenes = d.custom_scenes || state.customScenes;
+        renderSmartUI();
+        if (toastText) showToast(toastText);
+        return true;
+      } catch (e) { return false; }
+    }
+
+    async function saveSceneFromDialog() {
+      const name = $('scName').value.trim();
+      if (!name) { showToast('Введи название сценария'); return; }
+      const actions = [];
+      $('sceneActionsBox').querySelectorAll('.action-row').forEach((row) => {
+        const kind = row.querySelector('.sc-kind').value;
+        if (kind === 'ha_service') {
+          const eid = (row.querySelector('.sc-ent') || {}).value || '';
+          const svc = (row.querySelector('.sc-svc') || {}).value || 'turn_on';
+          if (eid.trim()) actions.push({ kind, entity_id: eid.trim(), domain: eid.split('.')[0], service: svc });
+        } else if (kind === 'radio' || kind === 'volume') {
+          const val = (row.querySelector('.sc-val') || {}).value || '';
+          if (val.trim()) actions.push({ kind, value: val.trim() });
+        } else if (kind === 'stop_media') {
+          actions.push({ kind });
+        }
+      });
+      if (!actions.length) { showToast('Добавь хотя бы одно действие'); return; }
+      const editId = $('scEditId').value.trim();
+      const entry = {
+        id: editId || ('sc_' + Date.now().toString(36)),
+        name,
+        voice_phrase: $('scVoice').value.trim(),
+        pin_to_home: $('scPinHome').checked,
+        actions,
+      };
+      if (editId) {
+        state.customScenes = state.customScenes.map((x) => x.id === editId ? entry : x);
+      } else {
+        state.customScenes = [...state.customScenes, entry];
+      }
+      const ok = await persistCustomScenes('Сценарий сохранён');
+      if (ok) closeSceneDialog();
+    }
+
+    async function toggleScenePin(id) {
+      state.customScenes = state.customScenes.map((x) => x.id === id ? { ...x, pin_to_home: !x.pin_to_home } : x);
+      await persistCustomScenes('Обновлено на Главной');
+    }
+
+    async function deleteCustomScene(id) {
+      state.customScenes = state.customScenes.filter((x) => x.id !== id);
+      await persistCustomScenes('Сценарий удалён');
+    }
+
+    async function runCustomScene(id, forceOn) {
+      const next = typeof forceOn === 'boolean' ? forceOn : !state.sceneActiveMap[id];
+      state.sceneActiveMap[id] = next;
+      renderHomeSmartTiles();
+      const sc = state.customScenes.find((x) => x.id === id);
+      if (!state.live) { showToast(`Демо: ${sc ? sc.name : id} (${next ? 'вкл' : 'выкл'})`); return; }
+      try {
+        const r = await apiFetch('/api/scenes/run', { method: 'POST', body: JSON.stringify({ id, on: next }) });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) { showToast(humanizeErr(d.error)); return; }
+        showToast(`${sc ? sc.name : 'Сценарий'}: ${next ? 'включён' : 'выключен'}`);
+        setTimeout(() => { fetchHAEntities(false); pollStatus(); }, 400);
+      } catch (e) { if (e.message !== 'auth') showToast('Нет связи с колонкой'); }
+    }
+
+    /* Assistant Personality, Voice, Mic Sensitivity, Wake Phrases, Custom Radio */
+    function selectPreset(preset) {
+      state.assistantPreset = preset;
+      document.querySelectorAll('#presetRow [data-preset]').forEach((b) => b.classList.toggle('active', b.dataset.preset === preset));
+      if (preset !== 'custom' && PRESET_TEXTS[preset]) {
+        $('assistantPrompt').value = PRESET_TEXTS[preset];
+      }
+    }
+
+    function renderAssistantUI() {
+      const pr = state.assistantPreset || 'default';
+      document.querySelectorAll('#presetRow [data-preset]').forEach((b) => b.classList.toggle('active', b.dataset.preset === pr));
+      const promptEl = $('assistantPrompt');
+      if (promptEl && document.activeElement !== promptEl) {
+        promptEl.value = pr === 'custom' ? (state.systemPrompt || '') : (PRESET_TEXTS[pr] || PRESET_TEXTS.default);
+      }
+      const vs = $('voiceSelect');
+      if (vs) vs.value = state.voiceName || 'auto';
+      const vb = $('voiceBadge');
+      if (vb) vb.textContent = (!state.voiceName || state.voiceName === 'auto') ? 'Авто' : state.voiceName;
+    }
+
+    async function saveAssistantProfile() {
+      const preset = state.assistantPreset || 'default';
+      const prompt = preset === 'custom' ? $('assistantPrompt').value.trim() : '';
+      const voice = $('voiceSelect').value || 'auto';
+      state.voiceName = voice; state.systemPrompt = prompt;
+      renderAssistantUI();
+      if (!state.live) { showToast('Демо: характер и голос сохранены'); return; }
+      try {
+        const r = await apiFetch('/api/config', {
+          method: 'POST',
+          body: JSON.stringify({ assistant_preset: preset, system_prompt: prompt, voice_name: voice }),
+        });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) { showToast(humanizeErr(d.error)); return; }
+        showToast('Характер и голос сохранены');
+        await loadConfig();
+      } catch (e) {}
+    }
+
+    function updateMicSensLabel(val) {
+      val = Number(val) || 50;
+      const word = val <= 30 ? 'Тише' : (val >= 75 ? 'Высокая' : 'Обычная');
+      if ($('micSensLabel')) $('micSensLabel').textContent = `${word} · ${val}%`;
+    }
+
+    async function saveMicSensitivity(val) {
+      val = Math.max(10, Math.min(100, Number(val) || 50));
+      state.micSensitivity = val; updateMicSensLabel(val);
+      if (!state.live) { showToast(`Демо: чувствительность ${val}%`); return; }
+      try {
+        const r = await apiFetch('/api/config', { method: 'POST', body: JSON.stringify({ mic_sensitivity: val }) });
+        if (r.ok) showToast(`Чувствительность микрофона: ${val}%`);
+      } catch (e) {}
+    }
+
+    function renderWakePhrases() {
+      const el = $('wakePhrasesGrid');
+      if (!el) return;
+      const activeSet = state.wakePhrases && state.wakePhrases.length
+        ? new Set(state.wakePhrases)
+        : new Set(state.wakeCatalog.map((x) => x.id));
+      el.innerHTML = state.wakeCatalog.map((opt) =>
+        `<button class="led-chip ${activeSet.has(opt.id) ? 'active' : ''}" type="button" onclick="toggleWakePhrase('${esc(opt.id)}')">${esc(opt.label)}</button>`
+      ).join('');
+    }
+
+    async function toggleWakePhrase(id) {
+      const cur = state.wakePhrases && state.wakePhrases.length
+        ? [...state.wakePhrases]
+        : state.wakeCatalog.map((x) => x.id);
+      const idx = cur.indexOf(id);
+      if (idx >= 0) {
+        if (cur.length <= 1) { showToast('Нужна хотя бы одна фраза активации'); return; }
+        cur.splice(idx, 1);
+      } else {
+        cur.push(id);
+      }
+      state.wakePhrases = cur;
+      renderWakePhrases();
+      if (!state.live) { showToast('Демо: фразы обновлены'); return; }
+      try {
+        const r = await apiFetch('/api/config', { method: 'POST', body: JSON.stringify({ wake_phrases: cur }) });
+        if (r.ok) showToast('Фразы активации сохранены');
+      } catch (e) {}
+    }
+
+    function renderCustomStationsList() {
+      const el = $('customStationsList');
+      if (!el) return;
+      const list = state.customStations || [];
+      if (!list.length) {
+        el.innerHTML = '<div class="empty">Своих станций пока нет — работают 9 встроенных станций РФ.</div>';
+        return;
+      }
+      el.innerHTML = list.map((st, idx) =>
+        `<div class="timer-item">
+          <div style="min-width:0;flex:1;">
+            <div class="timer-name">${esc(st.title)}</div>
+            <div class="timer-rem" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(st.url)}</div>
+          </div>
+          <button class="btn btn-sm" type="button" onclick="deleteCustomStation(${idx})">✕</button>
+        </div>`
+      ).join('');
+    }
+
+    async function addCustomStation() {
+      const title = $('newStationTitle').value.trim();
+      const url = $('newStationUrl').value.trim();
+      if (!title || !url) { showToast('Укажи название и ссылку на MP3-поток'); return; }
+      if (!/^https?:\/\//i.test(url)) { showToast('Ссылка должна начинаться с http:// или https://'); return; }
+      const next = [...(state.customStations || []), { title, url }];
+      if (!state.live) {
+        state.customStations = next;
+        if (!state.stations.includes(title)) state.stations = [title, ...state.stations];
+        $('newStationTitle').value = ''; $('newStationUrl').value = '';
+        renderCustomStationsList(); renderStations(); showToast('Демо: станция добавлена'); return;
+      }
+      try {
+        const r = await apiFetch('/api/config', { method: 'POST', body: JSON.stringify({ custom_stations: next }) });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) { showToast(humanizeErr(d.error)); return; }
+        state.customStations = d.custom_stations || next;
+        $('newStationTitle').value = ''; $('newStationUrl').value = '';
+        renderCustomStationsList(); pollStatus(); showToast('Станция добавлена');
+      } catch (e) {}
+    }
+
+    async function deleteCustomStation(idx) {
+      const next = (state.customStations || []).filter((_, i) => i !== idx);
+      if (!state.live) {
+        state.customStations = next; renderCustomStationsList(); showToast('Демо: станция удалена'); return;
+      }
+      try {
+        const r = await apiFetch('/api/config', { method: 'POST', body: JSON.stringify({ custom_stations: next }) });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) { showToast(humanizeErr(d.error)); return; }
+        state.customStations = d.custom_stations || next;
+        renderCustomStationsList(); pollStatus(); showToast('Станция удалена');
+      } catch (e) {}
+    }
+
+    async function saveYMToken() {
+      const tok = $('ymToken').value.trim();
+      if (!tok) { showToast('Вставь токен Яндекс Музыки'); return; }
+      if (!state.live) { showToast('Демо: токен не сохраняется'); return; }
+      try {
+        const r = await apiFetch('/api/config', { method: 'POST', body: JSON.stringify({ yandex_music_token: tok }) });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) { showToast(humanizeErr(d.error)); return; }
+        $('ymToken').value = '';
+        showToast('Токен Яндекс Музыки сохранён');
+        await loadConfig(); pollStatus();
+      } catch (e) {}
     }
 
     async function toggleHue() {
@@ -1680,6 +2414,7 @@
       state.expert = !state.expert;
       $('expertSwitch').setAttribute('aria-checked', String(state.expert));
       $('expertPanel').classList.toggle('hidden', !state.expert);
+      renderBridgeVisibility();
     }
 
     async function toggleIdleLed() {
@@ -1757,8 +2492,28 @@
         if (c.folder_id) $('aiFolderId').value = c.folder_id;
         if (c.proxy_url) $('proxyUrl').value = c.proxy_url;
         if (c.ha_url) $('haUrl').value = c.ha_url;
+        $('haToken').placeholder = c.has_ha_token ? `Токен сохранён (${c.ha_token_masked || '••••'})` : 'Вставь токен из профиля Home Assistant';
+        $('ymToken').placeholder = c.has_yandex_token ? `Токен сохранён (${c.yandex_token_masked || '••••'})` : 'Вставь OAuth-токен (оставь пустым, чтобы не менять)';
+        if ($('ymStatusBadge')) {
+          $('ymStatusBadge').textContent = c.has_yandex_token ? 'Яндекс подключён' : 'Яндекс не подключён';
+          $('ymStatusBadge').className = 'badge ' + (c.has_yandex_token ? 'ok' : '');
+        }
+        state.assistantPreset = c.assistant_preset || 'default';
+        state.systemPrompt = c.system_prompt || '';
+        state.voiceName = c.voice_name || 'auto';
+        state.micSensitivity = c.mic_sensitivity || 50;
+        if ($('micSensRange') && document.activeElement !== $('micSensRange')) {
+          $('micSensRange').value = state.micSensitivity;
+          updateMicSensLabel(state.micSensitivity);
+        }
+        state.wakePhrases = Array.isArray(c.wake_phrases) ? c.wake_phrases : [];
+        state.customStations = Array.isArray(c.custom_stations) ? c.custom_stations : [];
+        state.smartFavorites = Array.isArray(c.smart_favorites) ? c.smart_favorites : [];
+        state.customScenes = Array.isArray(c.custom_scenes) ? c.custom_scenes : [];
         if (typeof c.idle_led === 'boolean') { state.idleLed = c.idle_led; renderIdleLedUI(); }
         renderProviders(); syncProviderFields(); syncAiChips(); updateStatusPill();
+        renderAssistantUI(); renderWakePhrases(); renderCustomStationsList(); renderSmartUI();
+        if (c.ha_url && !state.haEntitiesLoaded) fetchHAEntities(false);
       } catch (e) {}
     }
 
@@ -1775,12 +2530,15 @@
         }
         if (d.active_model) state.model = d.active_model;
         if (Array.isArray(d.stations) && d.stations.length) state.stations = d.stations;
+        if (typeof d.ha_configured === 'boolean') state.haConfigured = d.ha_configured;
+        if (typeof d.bridge_configured === 'boolean') state.bridgeConfigured = d.bridge_configured;
+        if (Array.isArray(d.wake_phrases_catalog) && d.wake_phrases_catalog.length) state.wakeCatalog = d.wake_phrases_catalog;
         if (typeof d.ym_available === 'boolean') state.ymAvailable = d.ym_available;
         state.ymActive = !!d.ym_active; state.ymTrack = d.ym_track || '';
-        $('brandSub').textContent = (d.device_short || 'L09G') + ' · v' + (d.version || '0.2');
+        $('brandSub').textContent = (d.device_short || 'L09G') + ' · v' + (d.version || '0.2.1');
         $('roomDeviceName').textContent = d.device_name || 'Xiaomi Mi Smart Speaker';
         $('roomDeviceMeta').textContent = (d.led_state === 'muted' ? 'Микрофон выкл' : 'На связи · Wi-Fi OK');
-        $('devNotesText').textContent = `Версия: v${d.version || '0.2'} · Профиль: ${d.model || 'xiaomi-l09g'}`;
+        $('devNotesText').textContent = `Версия: v${d.version || '0.2.1'} · Профиль: ${d.model || 'xiaomi-l09g'}`;
 
         if (d.csrf_token) state.csrf = d.csrf_token;
         state.pinRequired = !!d.pin_required; state.authenticated = !!d.authenticated;
@@ -1825,7 +2583,7 @@
         const cs = d.cost_stats || {};
         $('sRub').textContent = `${Number(cs.total_rub || 0).toFixed(2)} ₽`;
         renderModelCosts(cs.by_model);
-        syncAiChips(); updateStatusPill();
+        syncAiChips(); updateStatusPill(); renderBridgeVisibility(); renderHomeSmartTiles(); renderWakePhrases();
       } catch (e) {
         updateStatusPill();
       }
@@ -1836,9 +2594,32 @@
       state.authenticated = false; $('pinModal').classList.add('open');
     });
 
+    if ($('assistantPrompt')) {
+      $('assistantPrompt').addEventListener('input', () => {
+        if (state.assistantPreset !== 'custom') {
+          state.assistantPreset = 'custom';
+          document.querySelectorAll('#presetRow [data-preset]').forEach((b) => b.classList.toggle('active', b.dataset.preset === 'custom'));
+        }
+      });
+    }
+
+    // Light-dismiss fallback for browsers without native <dialog closedby="any"> (Modern Web Guidance)
+    if (!('closedBy' in HTMLDialogElement.prototype)) {
+      const outside = (e, d) => {
+        const r = d.getBoundingClientRect();
+        return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+      };
+      for (const dlg of document.querySelectorAll('dialog[closedby="any"]')) {
+        let downOut = false;
+        dlg.addEventListener('pointerdown', (e) => { downOut = outside(e, dlg); });
+        dlg.addEventListener('pointerup', (e) => { if (downOut && outside(e, dlg)) dlg.close(); });
+      }
+    }
+
     applySpeakerMedia('xiaomi-l09g');
     renderLedChips(); renderIdleLedUI(); renderProviders(); syncProviderFields();
-    renderStations(); syncAiChips(); renderSmartUI(); renderTimers(); renderChat(); updateStatusPill();
+    renderStations(); renderCustomStationsList(); renderAssistantUI(); renderWakePhrases();
+    updateMicSensLabel(state.micSensitivity); syncAiChips(); renderSmartUI(); renderTimers(); renderChat(); updateStatusPill();
     pollStatus().then(() => { if (state.live) loadConfig(); });
     setInterval(() => {
       if (state.live) pollStatus();

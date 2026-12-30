@@ -214,6 +214,7 @@ func main() {
 
 	costs := NewCostTracker(*costLog, defaultUSDRUBRate)
 	radio := NewRadioPlayer(audio, func() string { return cfgStore.Snapshot().ProxyURL })
+	radio.SetCustomStationsProvider(func() []CustomRadioStation { return cfgStore.Snapshot().CustomStations })
 	defer radio.Stop()
 	ym := NewYandexMusicNative(func() SpeakerConfig { return cfgStore.Snapshot() }, radio)
 	ha := NewSmartHomeClient(func() SpeakerConfig { return cfgStore.Snapshot() })
@@ -251,6 +252,7 @@ func main() {
 		gemini.ble = bleLights
 		gemini.bridge = bridge
 		gemini.SetVADThreshold(profile.VADThresholdRMS)
+		gemini.SetSensitivity(cfgStore.Snapshot().EffectiveMicSensitivity())
 	}
 
 	isAnyVoiceActive := func() bool {
@@ -303,8 +305,20 @@ func main() {
 					return
 				}
 				if tail != "" {
+					snapNow := cfgStore.Snapshot()
+					if sc, turnOn, ok := MatchCustomScene(tail, snapNow.CustomScenes); ok {
+						PlayPhrase(audio, "done")
+						go func() {
+							ctxSc, cancelSc := context.WithTimeout(context.Background(), 10*time.Second)
+							defer cancelSc()
+							if err := ExecuteCustomScene(ctxSc, sc, turnOn, ha, radio, audio); err != nil {
+								log.Printf("[scene] %q err: %v", sc.Name, err)
+							}
+						}()
+						return
+					}
 					if cmd, ok := parseOfflineCommand(tail); ok {
-						hasYM := strings.TrimSpace(cfgStore.Snapshot().YandexMusicToken) != ""
+						hasYM := strings.TrimSpace(snapNow.YandexMusicToken) != ""
 						ExecuteOfflineCommand(cmd, audio, led, radio, ym, timerMgr, ha, bleLights, bridge, hasYM)
 						return
 					}
@@ -345,6 +359,9 @@ func main() {
 		voiceCascade.ble = bleLights
 		voiceCascade.bridge = bridge
 		wake.ApplyProfile(profile)
+		snapInit := cfgStore.Snapshot()
+		wake.SetSensitivity(snapInit.EffectiveMicSensitivity())
+		wake.SetEnabledPhrases(snapInit.WakePhrases)
 		wake.Start()
 		defer wake.Stop()
 	}
@@ -376,6 +393,7 @@ func main() {
 	webSrv.ym = ym
 	webSrv.gemini = gemini
 	webSrv.voiceCascade = voiceCascade
+	webSrv.wake = wake
 	webSrv.cascade = cascade
 	webSrv.costs = costs
 	webSrv.ha = ha

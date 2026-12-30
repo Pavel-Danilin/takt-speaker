@@ -157,6 +157,7 @@ func synthesizeGeminiTTS(ctx context.Context, cfg SpeakerConfig, text string) ([
 		return nil, fmt.Errorf("empty tts text")
 	}
 	endpoint := "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash-lite-tts:generateContent?key=" + key
+	voiceName := cfg.EffectiveVoiceName("gemini-3.8-flash-lite-tts")
 	payload := map[string]any{
 		"contents": []map[string]any{
 			{
@@ -169,7 +170,7 @@ func synthesizeGeminiTTS(ctx context.Context, cfg SpeakerConfig, text string) ([
 			"speechConfig": map[string]any{
 				"voiceConfig": map[string]any{
 					"prebuiltVoiceConfig": map[string]string{
-						"voiceName": "Leda",
+						"voiceName": voiceName,
 					},
 				},
 			},
@@ -588,6 +589,19 @@ func (v *VoiceCascade) Start(initialQuestion string) {
 			log.Printf("[cascade-voice] goodbye detected, closing dialog")
 			v.clearHistory()
 			PlayPhrase(v.audio, "done")
+			return
+		}
+
+		// User custom scenes (0 RUB offline voice triggers).
+		if sc, turnOn, ok := MatchCustomScene(question, v.getCfg().CustomScenes); ok {
+			PlayPhrase(v.audio, "done")
+			go func() {
+				ctxSc, cancelSc := context.WithTimeout(context.Background(), 10*time.Second)
+				defer cancelSc()
+				if err := ExecuteCustomScene(ctxSc, sc, turnOn, v.ha, v.radio, v.audio); err != nil {
+					log.Printf("[scene] %q err: %v", sc.Name, err)
+				}
+			}()
 			return
 		}
 

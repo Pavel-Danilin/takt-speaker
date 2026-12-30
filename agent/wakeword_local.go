@@ -77,14 +77,33 @@ func normalizeWakeText(s string) string {
 	return strings.TrimSpace(b.String())
 }
 
-// matchWakePhrase checks recognized Russian/English text against all enabled wake phrases.
-func matchWakePhrase(text string) (string, bool) {
+type WakePhraseOption struct {
+	ID    string `json:"id"`
+	Label string `json:"label"`
+}
+
+// PublicWakePhraseCatalog returns user-configurable wake phrases for WebUI.
+func PublicWakePhraseCatalog() []WakePhraseOption {
+	return []WakePhraseOption{
+		{ID: "эй железяка", Label: "Эй, железяка"},
+		{ID: "окей такт", Label: "Окей, Такт"},
+		{ID: "шеф прием", Label: "Шеф, приём"},
+		{ID: "слушай леда", Label: "Слушай, Леда"},
+		{ID: "маруся подвинься", Label: "Маруся, подвинься"},
+	}
+}
+
+// matchWakePhraseWithFilter checks recognized text restricting to enabled canonical IDs (empty = all).
+func matchWakePhraseWithFilter(text string, enabled map[string]bool) (string, bool) {
 	norm := normalizeWakeText(text)
 	if norm == "" {
 		return "", false
 	}
 	padded := " " + norm + " "
 	for _, rule := range wakeRules {
+		if len(enabled) > 0 && !enabled[rule.canonical] {
+			continue
+		}
 		for _, v := range rule.variants {
 			if strings.Contains(padded, " "+v+" ") {
 				return rule.canonical, true
@@ -92,6 +111,11 @@ func matchWakePhrase(text string) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+// matchWakePhrase checks recognized Russian/English text against all enabled wake phrases.
+func matchWakePhrase(text string) (string, bool) {
+	return matchWakePhraseWithFilter(text, nil)
 }
 
 // pcm16ToFloat32LE converts s16le PCM bytes into normalized float32 LE samples in [-1, 1].
@@ -177,6 +201,43 @@ type LocalWakeWord struct {
 	minMusicRMS        float64
 	musicMaxDur        time.Duration
 	tailSilence        time.Duration
+	sensitivity        int
+	enabledPhrases     map[string]bool
+}
+
+func (l *LocalWakeWord) SetSensitivity(sens int) {
+	if sens < 1 {
+		sens = 1
+	}
+	if sens > 100 {
+		sens = 100
+	}
+	l.mu.Lock()
+	l.sensitivity = sens
+	l.mu.Unlock()
+}
+
+func (l *LocalWakeWord) SetEnabledPhrases(phrases []string) {
+	l.mu.Lock()
+	if len(phrases) == 0 {
+		l.enabledPhrases = nil
+	} else {
+		m := make(map[string]bool, len(phrases))
+		for _, p := range phrases {
+			if n := normalizeWakeText(p); n != "" {
+				m[n] = true
+			}
+		}
+		l.enabledPhrases = m
+	}
+	l.mu.Unlock()
+}
+
+func (l *LocalWakeWord) matchPhrase(text string) (string, bool) {
+	l.mu.Lock()
+	en := l.enabledPhrases
+	l.mu.Unlock()
+	return matchWakePhraseWithFilter(text, en)
 }
 
 func (l *LocalWakeWord) ApplyProfile(p DeviceProfile) {
@@ -197,18 +258,23 @@ func (l *LocalWakeWord) ApplyProfile(p DeviceProfile) {
 }
 
 func (l *LocalWakeWord) threshold(isMusic bool, floor float64) float64 {
+	sens := l.sensitivity
+	scale := 1.0
+	if sens > 0 && sens != 50 {
+		scale = math.Pow(2.0, float64(50-sens)/50.0)
+	}
 	if isMusic {
 		minRMS := l.minMusicRMS
 		if minRMS <= 0 {
 			minRMS = wakeMinMusicThreshold
 		}
-		return math.Min(650.0, math.Max(minRMS, floor*1.35))
+		return math.Min(650.0*scale, math.Max(minRMS*scale, floor*1.35))
 	}
 	minRMS := l.minSilenceRMS
 	if minRMS <= 0 {
 		minRMS = wakeMinSilenceThreshold
 	}
-	return math.Max(minRMS, floor*2.0)
+	return math.Max(minRMS*scale, floor*2.0*scale)
 }
 
 func NewLocalWakeWord(dir, wsAddr string, isMuted, isBusy, isMusicPlaying func() bool, onWake func(phrase, tail string)) *LocalWakeWord {
@@ -554,7 +620,7 @@ func (l *LocalWakeWord) finishUtterance(u *wakeUtterance) {
 		return
 	}
 	if matchedPhrase == "" {
-		if p, ok := matchWakePhrase(raw); ok {
+		if p, ok := l.matchPhrase(raw); ok {
 			matchedPhrase = p
 		}
 	}
@@ -648,7 +714,7 @@ func (l *LocalWakeWord) handleRecognizedText(text string, u *wakeUtterance) {
 		return
 	}
 
-	matchedPhrase, ok := matchWakePhrase(text)
+	matchedPhrase, ok := l.matchPhrase(text)
 	if !ok {
 		return
 	}

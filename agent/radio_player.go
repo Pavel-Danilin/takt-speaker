@@ -67,6 +67,7 @@ func ResolveRURadio(query string) (RadioStation, bool) {
 type RadioPlayer struct {
 	audio    *AudioEngine
 	proxyFn  func() string
+	customFn func() []CustomRadioStation
 	mu       sync.Mutex
 	cancel   context.CancelFunc
 	playing  bool
@@ -76,6 +77,50 @@ type RadioPlayer struct {
 
 func NewRadioPlayer(audio *AudioEngine, proxyFn func() string) *RadioPlayer {
 	return &RadioPlayer{audio: audio, proxyFn: proxyFn}
+}
+
+func (r *RadioPlayer) SetCustomStationsProvider(fn func() []CustomRadioStation) {
+	r.mu.Lock()
+	r.customFn = fn
+	r.mu.Unlock()
+}
+
+func (r *RadioPlayer) allStations() []RadioStation {
+	r.mu.Lock()
+	fn := r.customFn
+	r.mu.Unlock()
+	var custom []CustomRadioStation
+	if fn != nil {
+		custom = fn()
+	}
+	out := make([]RadioStation, 0, len(custom)+len(builtinRURadio))
+	seen := map[string]bool{}
+	for _, c := range custom {
+		t := strings.TrimSpace(c.Title)
+		u := strings.TrimSpace(c.URL)
+		if t == "" || u == "" || seen[strings.ToLower(t)] {
+			continue
+		}
+		seen[strings.ToLower(t)] = true
+		out = append(out, RadioStation{Title: t, URL: u, Aliases: []string{strings.ToLower(t)}})
+	}
+	for _, st := range builtinRURadio {
+		if seen[strings.ToLower(st.Title)] {
+			continue
+		}
+		out = append(out, st)
+	}
+	return out
+}
+
+// AllTitles returns user custom stations followed by built-in Russian radio titles.
+func (r *RadioPlayer) AllTitles() []string {
+	sts := r.allStations()
+	out := make([]string, len(sts))
+	for i, st := range sts {
+		out[i] = st.Title
+	}
+	return out
 }
 
 func (r *RadioPlayer) Status() (playing bool, station string) {
@@ -98,27 +143,38 @@ func (r *RadioPlayer) Stop() {
 	}
 }
 
-// StepStation switches to the next (+1) or previous (-1) built-in Russian radio station.
+// StepStation switches to the next (+1) or previous (-1) radio station (including custom stations).
 func (r *RadioPlayer) StepStation(delta int) (string, error) {
-	if len(builtinRURadio) == 0 {
-		return "", errors.New("нет встроенных радиостанций")
+	all := r.allStations()
+	if len(all) == 0 {
+		return "", errors.New("нет доступных радиостанций")
 	}
 	r.mu.Lock()
 	cur := r.station
 	r.mu.Unlock()
 	idx := 0
-	for i, st := range builtinRURadio {
+	for i, st := range all {
 		if st.Title == cur {
 			idx = i
 			break
 		}
 	}
-	n := len(builtinRURadio)
+	n := len(all)
 	next := ((idx+delta)%n + n) % n
-	return r.PlayStation(builtinRURadio[next].Title)
+	return all[next].Title, r.PlayURL(all[next].Title, all[next].URL)
 }
 
 func (r *RadioPlayer) PlayStation(query string) (string, error) {
+	norm := strings.ToLower(strings.TrimSpace(query))
+	norm = strings.ReplaceAll(norm, "ё", "е")
+	if norm != "" {
+		for _, st := range r.allStations() {
+			tNorm := strings.ReplaceAll(strings.ToLower(st.Title), "ё", "е")
+			if tNorm == norm || strings.Contains(norm, tNorm) {
+				return st.Title, r.PlayURL(st.Title, st.URL)
+			}
+		}
+	}
 	st, ok := ResolveRURadio(query)
 	if !ok {
 		found, err := r.searchRadioBrowserMP3(query)

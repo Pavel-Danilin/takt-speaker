@@ -83,6 +83,7 @@ type WebServer struct {
 	ym           *YandexMusicNative
 	gemini       *GeminiLiveClient
 	voiceCascade *VoiceCascade
+	wake         *LocalWakeWord
 	cascade      *CascadeLLM
 	costs     *CostTracker
 	ha        *SmartHomeClient
@@ -282,6 +283,9 @@ func (w *WebServer) Handler() http.Handler {
 	mux.HandleFunc("/api/smart/garland", w.handleSmartGarland)
 	mux.HandleFunc("/api/smart/scene", w.handleSmartScene)
 	mux.HandleFunc("/api/smart/ambilight", w.handleSmartAmbilight)
+	mux.HandleFunc("/api/ha/entities", w.handleHAEntities)
+	mux.HandleFunc("/api/ha/action", w.handleHAAction)
+	mux.HandleFunc("/api/scenes/run", w.handleSceneRun)
 
 	sub, err := fs.Sub(webuiFS, "webui")
 	if err != nil {
@@ -374,11 +378,20 @@ func (w *WebServer) handleStatus(rw http.ResponseWriter, r *http.Request) {
 	var activeProv, activeModel string
 	var ymAvailable, ymActive bool
 	var ymTrack string
+	var haConfigured, bridgeConfigured bool
 	if w.cfg != nil {
 		snap := w.cfg.Snapshot()
 		activeProv = snap.Provider
 		activeModel = snap.Model
 		ymAvailable = w.ym != nil && strings.TrimSpace(snap.YandexMusicToken) != ""
+		haConfigured = strings.TrimSpace(snap.HAURL) != ""
+		bridgeConfigured = strings.TrimSpace(snap.BridgeURL) != "" ||
+			strings.TrimSpace(snap.HueBLEMac) != "" ||
+			strings.TrimSpace(snap.SurpBLEMac) != ""
+	}
+	stations := BuiltinRadioTitles()
+	if w.radio != nil {
+		stations = w.radio.AllTitles()
 	}
 	if w.ym != nil {
 		ymActive = w.ym.IsActive()
@@ -391,22 +404,25 @@ func (w *WebServer) handleStatus(rw http.ResponseWriter, r *http.Request) {
 		}
 	}
 	resp := map[string]any{
-		"ok":             true,
-		"model":          prof.ID,
-		"provider":       activeProv,
-		"active_model":   activeModel,
-		"ym_available":   ymAvailable,
-		"ym_active":      ymActive,
-		"ym_track":       ymTrack,
-		"stations":       BuiltinRadioTitles(),
-		"device_name":    prof.Name,
-		"device_short":   prof.ShortName,
-		"mics_count":     prof.MicsCount,
-		"power_watts":    prof.PowerWatts,
-		"input_mode":     prof.InputMode,
-		"led_mode":       prof.LEDMode,
-		"audio_profile":  map[string]any{"vad_rms": prof.VADThresholdRMS, "wake_silence_rms": prof.WakeMinSilenceRMS, "wake_music_rms": prof.WakeMinMusicRMS},
-		"version":        "0.2.0",
+		"ok":                   true,
+		"model":                prof.ID,
+		"provider":             activeProv,
+		"active_model":         activeModel,
+		"ym_available":         ymAvailable,
+		"ym_active":            ymActive,
+		"ym_track":             ymTrack,
+		"stations":             stations,
+		"ha_configured":        haConfigured,
+		"bridge_configured":    bridgeConfigured,
+		"wake_phrases_catalog": PublicWakePhraseCatalog(),
+		"device_name":          prof.Name,
+		"device_short":         prof.ShortName,
+		"mics_count":           prof.MicsCount,
+		"power_watts":          prof.PowerWatts,
+		"input_mode":           prof.InputMode,
+		"led_mode":             prof.LEDMode,
+		"audio_profile":        map[string]any{"vad_rms": prof.VADThresholdRMS, "wake_silence_rms": prof.WakeMinSilenceRMS, "wake_music_rms": prof.WakeMinMusicRMS},
+		"version":              "0.2.1",
 		"mode":           w.runMode,
 		"uptime_sec":     int64(time.Since(w.startAt).Seconds()),
 		"ram_free_mb":    readRAMFreeMB(),
@@ -664,7 +680,7 @@ func (w *WebServer) handleConfig(rw http.ResponseWriter, r *http.Request) {
 			return
 		}
 		var patch ConfigPatch
-		if err := json.NewDecoder(http.MaxBytesReader(rw, r.Body, 16384)).Decode(&patch); err != nil {
+		if err := json.NewDecoder(http.MaxBytesReader(rw, r.Body, 65536)).Decode(&patch); err != nil {
 			writeJSON(rw, http.StatusBadRequest, map[string]string{"error": "неверный JSON"})
 			return
 		}
@@ -684,6 +700,18 @@ func (w *WebServer) handleConfig(rw http.ResponseWriter, r *http.Request) {
 		}
 		if patch.IdleLED != nil && w.led != nil {
 			w.led.SetIdleLED(*patch.IdleLED)
+		}
+		if patch.MicSensitivity != nil {
+			eff := w.cfg.Snapshot().EffectiveMicSensitivity()
+			if w.wake != nil {
+				w.wake.SetSensitivity(eff)
+			}
+			if w.gemini != nil {
+				w.gemini.SetSensitivity(eff)
+			}
+		}
+		if patch.WakePhrases != nil && w.wake != nil {
+			w.wake.SetEnabledPhrases(w.cfg.Snapshot().WakePhrases)
 		}
 		writeJSON(rw, http.StatusOK, w.cfg.Public())
 	default:
@@ -997,6 +1025,102 @@ func (w *WebServer) handleSmartAmbilight(rw http.ResponseWriter, r *http.Request
 		return
 	}
 	writeJSON(rw, http.StatusOK, map[string]any{"ok": true, "on": on, "color": color, "brightness": pct})
+}
+
+func (w *WebServer) handleHAEntities(rw http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeJSON(rw, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
+		return
+	}
+	if !isAllowedHost(r.Host) {
+		writeJSON(rw, http.StatusForbidden, map[string]string{"error": "недопустимый Host"})
+		return
+	}
+	if w.ha == nil || w.cfg == nil || strings.TrimSpace(w.cfg.Snapshot().HAURL) == "" {
+		writeJSON(rw, http.StatusOK, map[string]any{"ok": true, "configured": false, "entities": []HAEntity{}})
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
+	defer cancel()
+	entities, err := w.ha.FetchEntities(ctx)
+	if err != nil {
+		writeJSON(rw, http.StatusOK, map[string]any{"ok": false, "configured": true, "entities": []HAEntity{}, "error": err.Error()})
+		return
+	}
+	writeJSON(rw, http.StatusOK, map[string]any{"ok": true, "configured": true, "entities": entities})
+}
+
+func (w *WebServer) handleHAAction(rw http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSON(rw, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
+		return
+	}
+	if !w.requireWriteAuth(rw, r) {
+		return
+	}
+	if w.ha == nil {
+		writeJSON(rw, http.StatusServiceUnavailable, map[string]string{"error": "Home Assistant не настроен"})
+		return
+	}
+	var body struct {
+		EntityID   string `json:"entity_id"`
+		Action     string `json:"action"`
+		Brightness int    `json:"brightness"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(rw, r.Body, 4096)).Decode(&body); err != nil {
+		writeJSON(rw, http.StatusBadRequest, map[string]string{"error": "неверный JSON"})
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
+	defer cancel()
+	msg, err := w.ha.ControlEntity(ctx, body.EntityID, body.Action, body.Brightness)
+	if err != nil {
+		writeJSON(rw, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(rw, http.StatusOK, map[string]any{"ok": true, "message": msg, "entity_id": body.EntityID})
+}
+
+func (w *WebServer) handleSceneRun(rw http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSON(rw, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
+		return
+	}
+	if !w.requireWriteAuth(rw, r) {
+		return
+	}
+	var body struct {
+		ID string `json:"id"`
+		On *bool  `json:"on"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(rw, r.Body, 4096)).Decode(&body); err != nil {
+		writeJSON(rw, http.StatusBadRequest, map[string]string{"error": "неверный JSON"})
+		return
+	}
+	on := true
+	if body.On != nil {
+		on = *body.On
+	}
+	snap := w.cfg.Snapshot()
+	var found *CustomScene
+	for i := range snap.CustomScenes {
+		if snap.CustomScenes[i].ID == body.ID {
+			sc := snap.CustomScenes[i]
+			found = &sc
+			break
+		}
+	}
+	if found == nil {
+		writeJSON(rw, http.StatusNotFound, map[string]string{"error": "сценарий не найден"})
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+	if err := ExecuteCustomScene(ctx, *found, on, w.ha, w.radio, w.audio); err != nil {
+		writeJSON(rw, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(rw, http.StatusOK, map[string]any{"ok": true, "id": found.ID, "name": found.Name, "on": on})
 }
 
 func readRAMFreeMB() int64 {

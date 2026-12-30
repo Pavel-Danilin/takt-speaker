@@ -29,35 +29,37 @@
 <br>
 
 <p align="center">
-  <a href="#быстрая-установка-v02">
-    <img src="docs/readme/install.png" alt="Установка TAKT Speaker v0.2 за 3 шага: проверь L09G, запусти takt-flasher, открой веб-пульт" width="100%">
+  <a href="#быстрая-установка-v021">
+    <img src="docs/readme/install.png" alt="Установка TAKT Speaker v0.2.1 за 3 шага: проверь L09G, запусти takt-flasher, открой веб-пульт" width="100%">
   </a>
 </p>
 
 ---
 
-## Быстрая установка `v0.2`
+## Быстрая установка `v0.2.1`
+
+> ✨ **Что нового в `v0.2.1`:** универсальный **Home Assistant** прямо с экрана (адрес + токен + живые устройства + избранные плитки ★ на Главную), **конструктор своих сценариев** (кнопка + голосовая фраза за `0 ₽`), **характер и выбор голоса ИИ**, **ползунок чувствительности микрофона** и переключатели фраз активации, токен **Яндекс Музыки** и добавление **своих радиостанций**.
 
 > 📖 **Прошиваешь впервые? Начни с подробных гайдов:**
-> - **[Подробная пошаговая инструкция для новичков](docs/GUIDE_BEGINNER.md)** — полный разбор со скриншотами `takt-flasher`, GigaChat-2, домашней Ollama, Gemini Live и Home Assistant;
+> - **[Подробная пошаговая инструкция для новичков](docs/GUIDE_BEGINNER.md)** — полный разбор со скриншотами `takt-flasher`, GigaChat-2, домашней Ollama, Gemini Live, Home Assistant и сценариев;
 > - **[Веб-версия инструкции в блоге ТАКТ](https://taktlab.ru/blog/l09g-v02-setup-guide/)** — удобно открыть на телефоне или планшете рядом с колонкой;
 > - **[3D-гайд по пайке и железу RU / Global `L09G`](https://taktlab.ru/blog/l09g-ru-vs-global-uart/)** — отличия моделей, точки USB (`TP39/TP40/TP88`) и UART (`J5`, 3,3 В), получение SSH.
 
 > **Важно:** прошивка предназначена для **Xiaomi Mi Smart Speaker `L09G`** (RU с Марусей или Global **`AS09A`** с Google) с уже открытым SSH (`:22` или `:2222`). Это **не** Маруся Neo — перед стартом проверьте маркировку снизу колонки. Проприетарные образы Xiaomi в репозиторий и релизы **не включены**.
 
-### Шаг 1. Скачайте релиз `v0.2`
-Перейдите в **[Releases (Latest `v0.2`)](https://github.com/Pavel-Danilin/takt-speaker/releases/latest)** и скачайте два файла в одну папку:
+### Шаг 1. Скачайте релиз `v0.2.1`
+Перейдите в **[Releases (Latest `v0.2.1`)](https://github.com/Pavel-Danilin/takt-speaker/releases/latest)** и скачайте два файла в одну папку:
 - **`ai-speaker-agent-linux-arm64`** — автономная прошивка для колонки (можно переименовать в `ai-speaker-agent` рядом с прошивальщиком);
 - **`takt-flasher`** под вашу ОС:
-  - Windows (64-bit): [`takt-flasher-windows-amd64.exe`](https://github.com/Pavel-Danilin/takt-speaker/releases/download/v0.2/takt-flasher-windows-amd64.exe)
-  - macOS Apple Silicon (M1–M4): [`takt-flasher-darwin-arm64`](https://github.com/Pavel-Danilin/takt-speaker/releases/download/v0.2/takt-flasher-darwin-arm64)
-  - macOS Intel: [`takt-flasher-darwin-amd64`](https://github.com/Pavel-Danilin/takt-speaker/releases/download/v0.2/takt-flasher-darwin-amd64)
-- Контрольные суммы всех файлов: [`SHA256SUMS.txt`](https://github.com/Pavel-Danilin/takt-speaker/releases/download/v0.2/SHA256SUMS.txt).
+  - Windows (64-bit): [`takt-flasher-windows-amd64.exe`](https://github.com/Pavel-Danilin/takt-speaker/releases/download/v0.2.1/takt-flasher-windows-amd64.exe)
+  - macOS Apple Silicon (M1–M4): [`takt-flasher-darwin-arm64`](https://github.com/Pavel-Danilin/takt-speaker/releases/download/v0.2.1/takt-flasher-darwin-arm64)
+  - macOS Intel: [`takt-flasher-darwin-amd64`](https://github.com/Pavel-Danilin/takt-speaker/releases/download/v0.2.1/takt-flasher-darwin-amd64)
+- Контрольные суммы всех файлов: [`SHA256SUMS.txt`](https://github.com/Pavel-Danilin/takt-speaker/releases/download/v0.2.1/SHA256SUMS.txt).
 
 ### Шаг 2. Прошейте колонку через `takt-flasher`
 1. Запустите `takt-flasher` — откроется локальное окно `http://127.0.0.1:8790`.
 2. Нажмите **«1. Найти колонку в сети»** (или введите IP вручную и выберите порт `22` для RU / `2222` для Global).
-3. Нажмите **«2. Установить TAKT Speaker v0.2»** — утилита проверит свободное место, зальёт бинарник с проверкой MD5 байт-в-байт, заглушит штатные службы и `mi_ota_service` и откроет панель колонки.
+3. Нажмите **«2. Установить TAKT Speaker v0.2.1»** — утилита проверит свободное место, зальёт бинарник с проверкой MD5 байт-в-байт, заглушит штатные службы и `mi_ota_service` и откроет панель колонки.
 
 <details>
 <summary><b>Запуск из терминала (CLI) и ручная сборка из исходников</b></summary>

@@ -70,6 +70,7 @@ type GeminiLiveClient struct {
 	micPeakRMS      float64
 	bargeInFrames   int
 	vadThresholdRMS float64
+	sensitivity     int
 	pendingText     string
 }
 
@@ -82,14 +83,30 @@ func (g *GeminiLiveClient) SetVADThreshold(rms float64) {
 	g.mu.Unlock()
 }
 
+func (g *GeminiLiveClient) SetSensitivity(sens int) {
+	if sens < 1 {
+		sens = 1
+	}
+	if sens > 100 {
+		sens = 100
+	}
+	g.mu.Lock()
+	g.sensitivity = sens
+	g.mu.Unlock()
+}
+
 func (g *GeminiLiveClient) vadThreshold() float64 {
 	g.mu.Lock()
 	v := g.vadThresholdRMS
+	sens := g.sensitivity
 	g.mu.Unlock()
-	if v > 0 {
-		return v
+	if v <= 0 {
+		v = geminiVADThresholdRMS
 	}
-	return geminiVADThresholdRMS
+	if sens > 0 && sens != 50 {
+		v *= math.Pow(2.0, float64(50-sens)/50.0)
+	}
+	return v
 }
 
 func NewGeminiLiveClient(
@@ -121,6 +138,10 @@ func (g *GeminiLiveClient) IsActive() bool {
 }
 
 func buildGeminiSetupPayload(model, voice, resumeHandle string) map[string]any {
+	return buildGeminiSetupPayloadWithPrompt(model, voice, resumeHandle, compactSystemPrompt)
+}
+
+func buildGeminiSetupPayloadWithPrompt(model, voice, resumeHandle, sysPrompt string) map[string]any {
 	isLive1 := strings.Contains(model, "gemini-live-1")
 	if !strings.HasPrefix(model, "models/") {
 		model = "models/" + model
@@ -131,6 +152,9 @@ func buildGeminiSetupPayload(model, voice, resumeHandle string) map[string]any {
 		} else {
 			voice = "Leda"
 		}
+	}
+	if strings.TrimSpace(sysPrompt) == "" {
+		sysPrompt = compactSystemPrompt
 	}
 	genCfg := map[string]any{
 		"responseModalities": []string{"AUDIO"},
@@ -148,7 +172,7 @@ func buildGeminiSetupPayload(model, voice, resumeHandle string) map[string]any {
 		"model":            model,
 		"generationConfig": genCfg,
 		"systemInstruction": map[string]any{
-			"parts": []map[string]string{{"text": compactSystemPrompt}},
+			"parts": []map[string]string{{"text": sysPrompt}},
 		},
 		"contextWindowCompression": map[string]any{
 			"triggerTokens": geminiCompressTrigger,
@@ -274,7 +298,9 @@ func (g *GeminiLiveClient) StartWithText(initialText string) error {
 	g.active.Store(true)
 	g.mu.Unlock()
 
-	if err := conn.WriteJSON(buildGeminiSetupPayload(model, "", handle)); err != nil {
+	voice := cfg.EffectiveVoiceName(model)
+	sysPrompt := cfg.EffectiveSystemPrompt()
+	if err := conn.WriteJSON(buildGeminiSetupPayloadWithPrompt(model, voice, handle, sysPrompt)); err != nil {
 		g.Stop()
 		return err
 	}

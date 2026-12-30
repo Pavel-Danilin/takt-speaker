@@ -128,7 +128,7 @@ func (c *CascadeLLM) AskWithHistory(ctx context.Context, history []ChatTurn, use
 
 func (c *CascadeLLM) askOpenAICompat(ctx context.Context, cfg SpeakerConfig, endpoint, model, apiKey string, history []ChatTurn, userText string) (AskResult, error) {
 	msgs := make([]map[string]string, 0, len(history)+2)
-	msgs = append(msgs, map[string]string{"role": "system", "content": compactSystemPrompt})
+	msgs = append(msgs, map[string]string{"role": "system", "content": cfg.EffectiveSystemPrompt()})
 	for _, h := range history {
 		role := "user"
 		if h.Role == "assistant" || h.Role == "model" {
@@ -215,7 +215,7 @@ func (c *CascadeLLM) askChatGPTSubscription(ctx context.Context, cfg SpeakerConf
 	}
 	payload := map[string]any{
 		"model":        model,
-		"instructions": compactSystemPrompt,
+		"instructions": cfg.EffectiveSystemPrompt(),
 		"input": []map[string]any{
 			{
 				"role": "user",
@@ -328,7 +328,7 @@ func (c *CascadeLLM) doGeminiFree(ctx context.Context, cfg SpeakerConfig, model 
 		return AskResult{}, 0, errors.New("укажи Gemini API key в настройках")
 	}
 	msk := time.FixedZone("MSK", 3*3600)
-	sysText := fmt.Sprintf("%s Сегодня %s (Москва).", compactSystemPrompt, time.Now().In(msk).Format("02.01.2006 15:04"))
+	sysText := fmt.Sprintf("%s Сегодня %s (Москва).", cfg.EffectiveSystemPrompt(), time.Now().In(msk).Format("02.01.2006 15:04"))
 	contents := make([]map[string]any, 0, len(history)+1)
 	for _, h := range history {
 		role := "user"
@@ -439,7 +439,7 @@ func (c *CascadeLLM) askYandexAI(ctx context.Context, cfg SpeakerConfig, history
 		model = "gpt://" + folder + "/yandexgpt-lite/latest"
 	}
 	msgs := make([]map[string]string, 0, len(history)+2)
-	msgs = append(msgs, map[string]string{"role": "system", "content": compactSystemPrompt})
+	msgs = append(msgs, map[string]string{"role": "system", "content": cfg.EffectiveSystemPrompt()})
 	for _, h := range history {
 		role := "user"
 		if h.Role == "assistant" || h.Role == "model" {
@@ -606,7 +606,7 @@ func (c *CascadeLLM) askGigaChat(ctx context.Context, cfg SpeakerConfig, history
 		model = "GigaChat-2"
 	}
 	msgs := make([]map[string]string, 0, len(history)+2)
-	msgs = append(msgs, map[string]string{"role": "system", "content": compactSystemPrompt})
+	msgs = append(msgs, map[string]string{"role": "system", "content": cfg.EffectiveSystemPrompt()})
 	for _, h := range history {
 		role := "user"
 		if h.Role == "assistant" || h.Role == "model" {
