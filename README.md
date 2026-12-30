@@ -38,6 +38,11 @@
 
 ## Быстрая установка `v0.2`
 
+> 📖 **Прошиваешь впервые? Начни с подробных гайдов:**
+> - **[Подробная пошаговая инструкция для новичков](docs/GUIDE_BEGINNER.md)** — полный разбор со скриншотами `takt-flasher`, GigaChat-2, домашней Ollama, Gemini Live и Home Assistant;
+> - **[Веб-версия инструкции в блоге ТАКТ](https://taktlab.ru/blog/l09g-v02-setup-guide/)** — удобно открыть на телефоне или планшете рядом с колонкой;
+> - **[3D-гайд по пайке и железу RU / Global `L09G`](https://taktlab.ru/blog/l09g-ru-vs-global-uart/)** — отличия моделей, точки USB (`TP39/TP40/TP88`) и UART (`J5`, 3,3 В), получение SSH.
+
 > **Важно:** прошивка предназначена для **Xiaomi Mi Smart Speaker `L09G`** (RU с Марусей или Global **`AS09A`** с Google) с уже открытым SSH (`:22` или `:2222`). Это **не** Маруся Neo — перед стартом проверьте маркировку снизу колонки. Проприетарные образы Xiaomi в репозиторий и релизы **не включены**.
 
 ### Шаг 1. Скачайте релиз `v0.2`
@@ -112,7 +117,7 @@ go build -trimpath -ldflags "-s -w" -o takt-flasher .
 |---|---|
 | ![Пайка USB к тест-пойнтам платы AS09A](docs/images/01_pcb_usb_soldering.png) | ![Распиновка USB-A дата-кабеля](docs/images/02_usb_a_pinout.png) |
 
-- **Global `L09G` (`AS09A` / Google):** доступ к загрузчику и установка Dropbear SSH (`:2222`) выполняются через UART 3.3 В (`TX`/`RX`/`GND`).
+- **Global `L09G` (`AS09A` / Google):** доступ к загрузчику и установка Dropbear SSH (`:2222`) выполняются через UART 3.3 В (`TX`/`RX`/`GND`) — подробные схемы и отличия плат см. в **[3D-гайде по пайке RU / Global `L09G`](https://taktlab.ru/blog/l09g-ru-vs-global-uart/)**.
 - **Не трогать на RU `L09G`:** `/data/speakerlab/` и `/etc/init.d/S99sysmon.sh`. После остановки штатного `S97voice-agent.sh` сразу разоружите watchdog (`printf 'V' > /dev/watchdog`).
 - **Блокировка скрытого OTA на Global `L09G`:** `/bin/mi_ota_service` в фоне выкачивает `68,8 МБ` `/data/ota.zip` и забивает `/data` на 100%:
   ```sh
