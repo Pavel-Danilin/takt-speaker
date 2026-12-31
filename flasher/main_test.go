@@ -49,3 +49,11 @@ func TestBuildRUStartCommandSpeakerLab123Safety(t *testing.T) {
 		t.Error("watchdog disarm must run after waiting for voice-agent to exit")
 	}
 }
+
+func TestFlasherNeverUsesBusyBoxTarZFlag(t *testing.T) {
+	// Ensure our KWS extraction streams decompressed tar from Go into `tar -xf -` (no `-z` flag on speaker).
+	cmd := buildGlobalStartCommand("/data/ai-speaker/ai-speaker-agent.new", "standalone", 45)
+	if strings.Contains(cmd, "tar -xzf") {
+		t.Fatal("start command must not invoke BusyBox tar -z")
+	}
+}

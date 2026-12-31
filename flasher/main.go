@@ -1,6 +1,7 @@
 package main
 
 import (
+	"compress/gzip"
 	"crypto/md5"
 	"encoding/hex"
 	"encoding/json"
@@ -272,7 +273,7 @@ func (s *FlasherState) executeFlash(req FlashRequest) {
 		vol = 45
 	}
 
-	s.logf("Старт установки TAKT Speaker v0.2.2 → %s:%d (global=%v, mode=%s, vol=%d%%)", ip, port, isGlobal, mode, vol)
+	s.logf("Старт установки TAKT Speaker v0.2.3 → %s:%d (global=%v, mode=%s, vol=%d%%)", ip, port, isGlobal, mode, vol)
 	localMD5, size, err := fileMD5(binPath)
 	if err != nil {
 		s.logf("ОШИБКА: не найден бинарник %s: %v", binPath, err)
@@ -327,26 +328,47 @@ func (s *FlasherState) executeFlash(req FlashRequest) {
 	s.logf("MD5 совпал байт-в-байт: %s", localMD5)
 
 	// Step 3.5: Optional KWS voice package auto-install (/data/ai-speaker/kws)
+	// Decompresses .tar.gz on the host via Go compress/gzip and streams plain USTAR tar
+	// into `tar -xf -` so BusyBox builds without `tar -z` or `gzip` work out of the box
+	// without writing a temporary archive onto /data.
 	expectedKWSName := "takt-kws-ru-arm64.tar.gz"
+	minKWSFreeMB := 45
 	if isGlobal {
 		expectedKWSName = "takt-kws-global-arm64.tar.gz"
+		minKWSFreeMB = 50
 	}
 	if kwsPresent {
 		s.logf("Голосовой пакет KWS уже установлен в /data/ai-speaker/kws — пропускаю распаковку.")
 	} else if kwsArchive := defaultKWSArchivePath(isGlobal); kwsArchive != "" {
-		if freeMB >= 0 && freeMB < 55 {
-			s.logf("ВНИМАНИЕ: в /data свободно только %d МБ (нужно >= 55 МБ для KWS) — пропускаю распаковку %s.", freeMB, filepath.Base(kwsArchive))
+		if freeMB >= 0 && freeMB < minKWSFreeMB {
+			s.logf("ВНИМАНИЕ: в /data свободно только %d МБ (нужно >= %d МБ для KWS) — пропускаю распаковку %s.", freeMB, minKWSFreeMB, filepath.Base(kwsArchive))
 		} else {
-			s.logf("Найден голосовой пакет %s — заливаю и распаковываю в /data/ai-speaker/kws ...", filepath.Base(kwsArchive))
+			s.logf("Найден голосовой пакет %s — разжимаю на ПК и распаковываю в /data/ai-speaker/kws ...", filepath.Base(kwsArchive))
 			kf, kerr := os.Open(kwsArchive)
 			if kerr != nil {
 				s.logf("ВНИМАНИЕ: не удалось открыть %s: %v", kwsArchive, kerr)
 			} else {
-				kwsCmd := "mkdir -p /data/ai-speaker && tar -xzf - -C /data/ai-speaker && chmod 755 /data/ai-speaker/kws/sherpa-onnx-online-websocket-server 2>/dev/null; chmod 755 /data/ai-speaker/kws/sherpa-onnx-online-websocket-server.bin /data/ai-speaker/kws/glibc64/ld-linux-aarch64.so.1 2>/dev/null || true; test -x /data/ai-speaker/kws/sherpa-onnx-online-websocket-server && test -f /data/ai-speaker/kws/model/encoder.int8.onnx && echo KWS_OK || echo KWS_FAIL"
-				kwsOut, krunErr := runSSH(keyPath, ip, port, kwsCmd, kf)
+				var tarStream io.Reader = kf
+				var gz *gzip.Reader
+				if strings.HasSuffix(strings.ToLower(kwsArchive), ".gz") {
+					var gzErr error
+					gz, gzErr = gzip.NewReader(kf)
+					if gzErr != nil {
+						_ = kf.Close()
+						s.logf("ВНИМАНИЕ: повреждён gzip в %s: %v", filepath.Base(kwsArchive), gzErr)
+						goto afterKWS
+					}
+					tarStream = gz
+				}
+				kwsCmd := "mkdir -p /data/ai-speaker && tar -xf - -C /data/ai-speaker && chmod 755 /data/ai-speaker/kws/sherpa-onnx-online-websocket-server 2>/dev/null; chmod 755 /data/ai-speaker/kws/sherpa-onnx-online-websocket-server.bin /data/ai-speaker/kws/glibc64/ld-linux-aarch64.so.1 2>/dev/null || true; test -x /data/ai-speaker/kws/sherpa-onnx-online-websocket-server && test -f /data/ai-speaker/kws/model/encoder.int8.onnx && echo KWS_OK || echo KWS_FAIL"
+				kwsOut, krunErr := runSSH(keyPath, ip, port, kwsCmd, tarStream)
+				if gz != nil {
+					_ = gz.Close()
+				}
 				_ = kf.Close()
 				if krunErr != nil || !strings.Contains(kwsOut, "KWS_OK") {
-					s.logf("ВНИМАНИЕ: ошибка распаковки KWS: %v (%s)", krunErr, kwsOut)
+					s.logf("ВНИМАНИЕ: ошибка распаковки KWS: %v (%s) — очищаю неполную папку /data/ai-speaker/kws...", krunErr, kwsOut)
+					_, _ = runSSH(keyPath, ip, port, "rm -rf /data/ai-speaker/kws /data/ai-speaker/takt-kws-*.tar* 2>/dev/null || true", nil)
 				} else {
 					s.logf("Голосовой пакет KWS установлен и проверен OK.")
 					kwsPresent = true
@@ -356,6 +378,7 @@ func (s *FlasherState) executeFlash(req FlashRequest) {
 	} else {
 		s.logf("ВНИМАНИЕ: %s не найден рядом с takt-flasher — фразы активации и голос в GigaChat/Ollama не заработают, пока не скачаешь архив KWS рядом с прошивальщиком и не повторишь установку (текстовый чат и Gemini Live будут работать).", expectedKWSName)
 	}
+afterKWS:
 
 	// Step 4: Backup previous binary, stop stock assistant (incl. SpeakerLab 1.2.3 vendor init.d) + disarm watchdog, launch v0.2.2
 	var startCmd string
@@ -472,7 +495,7 @@ const uiHTML = `<!DOCTYPE html>
 </head>
 <body>
 <div class="wrap">
-  <h1>TAKT Flasher · v0.2.2</h1>
+  <h1>TAKT Flasher · v0.2.3</h1>
   <p>Однокнопочная установка автономной прошивки и голосового пакета KWS на Xiaomi Mi Smart Speaker (L09G / AS09A · SpeakerLab 1.0 и 1.2.3). Положи рядом <code>takt-kws-ru-arm64.tar.gz</code> (или <code>takt-kws-global-arm64.tar.gz</code>) для автоустановки голоса.</p>
   <div class="card">
     <div class="row" style="margin-bottom:10px;">
@@ -495,7 +518,7 @@ const uiHTML = `<!DOCTYPE html>
         <option value="standalone">Автономный (без ПК — Gemini / OpenRouter / Ollama / радио)</option>
         <option value="bridge">Bridge v0.1 (через Python-сервер на ПК)</option>
       </select>
-      <button onclick="flash()">2. Установить TAKT Speaker v0.2.2</button>
+      <button onclick="flash()">2. Установить TAKT Speaker v0.2.3</button>
       <div id="doneLink"></div>
     </div>
   </div>

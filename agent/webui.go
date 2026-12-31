@@ -424,7 +424,7 @@ func (w *WebServer) handleStatus(rw http.ResponseWriter, r *http.Request) {
 		"input_mode":           prof.InputMode,
 		"led_mode":             prof.LEDMode,
 		"audio_profile":        map[string]any{"vad_rms": prof.VADThresholdRMS, "wake_silence_rms": prof.WakeMinSilenceRMS, "wake_music_rms": prof.WakeMinMusicRMS},
-		"version":              "0.2.2",
+		"version":              "0.2.3",
 		"mode":           w.runMode,
 		"uptime_sec":     int64(time.Since(w.startAt).Seconds()),
 		"ram_free_mb":    readRAMFreeMB(),

@@ -2539,10 +2539,10 @@
         if (Array.isArray(d.wake_phrases_catalog) && d.wake_phrases_catalog.length) state.wakeCatalog = d.wake_phrases_catalog;
         if (typeof d.ym_available === 'boolean') state.ymAvailable = d.ym_available;
         state.ymActive = !!d.ym_active; state.ymTrack = d.ym_track || '';
-        $('brandSub').textContent = (d.device_short || 'L09G') + ' · v' + (d.version || '0.2.2');
+        $('brandSub').textContent = (d.device_short || 'L09G') + ' · v' + (d.version || '0.2.3');
         $('roomDeviceName').textContent = d.device_name || 'Xiaomi Mi Smart Speaker';
         $('roomDeviceMeta').textContent = (d.led_state === 'muted' ? 'Микрофон выкл' : 'На связи · Wi-Fi OK');
-        $('devNotesText').textContent = `Версия: v${d.version || '0.2.2'} · Профиль: ${d.model || 'xiaomi-l09g'}`;
+        $('devNotesText').textContent = `Версия: v${d.version || '0.2.3'} · Профиль: ${d.model || 'xiaomi-l09g'}`;
 
         if (d.csrf_token) state.csrf = d.csrf_token;
         state.pinRequired = !!d.pin_required; state.authenticated = !!d.authenticated;
