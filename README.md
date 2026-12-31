@@ -15,13 +15,13 @@
 <br>
 
 <p align="center">
-  <a href="https://github.com/Pavel-Danilin/takt-speaker/releases/tag/v0.2">
+  <a href="https://github.com/Pavel-Danilin/takt-speaker/releases/latest">
     <img src="docs/readme/whats-new.png" alt="Что нового в TAKT Speaker v0.2: честные замеры скорости 1,3 с / 3,5 с / 3,9 с, GigaChat-2, Ollama, эхоподавление 25-30 дБ и блок mi_ota_service" width="100%">
   </a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/Pavel-Danilin/takt-speaker/releases/tag/v0.2">
+  <a href="https://github.com/Pavel-Danilin/takt-speaker/releases/latest">
     <img src="docs/readme/showcase.png" alt="Реальный интерфейс веб-пульта TAKT Speaker v0.2 и утилиты установки takt-flasher" width="100%">
   </a>
 </p>
@@ -43,9 +43,10 @@
 > 📖 **Прошиваешь впервые? Начни с подробных гайдов:**
 > - **[Подробная пошаговая инструкция для новичков](docs/GUIDE_BEGINNER.md)** — полный разбор со скриншотами `takt-flasher`, GigaChat-2, домашней Ollama, Gemini Live, Home Assistant и сценариев;
 > - **[Веб-версия инструкции в блоге ТАКТ](https://taktlab.ru/blog/l09g-v02-setup-guide/)** — удобно открыть на телефоне или планшете рядом с колонкой;
-> - **[3D-гайд по пайке и железу RU / Global `L09G`](https://taktlab.ru/blog/l09g-ru-vs-global-uart/)** — отличия моделей, точки USB (`TP39/TP40/TP88`) и UART (`J5`, 3,3 В), получение SSH.
+> - **[3D-гайд по пайке и железу RU / Global `L09G`](https://taktlab.ru/blog/l09g-ru-vs-global-uart/)** — отличия моделей, точки USB (`TP39/TP40/TP88`) и UART (`J5`, 3,3 В), получение SSH;
+> - **[Видео-демонстрация v0.2 на YouTube](https://youtu.be/Okd72xpQkPQ)** — GigaChat-2 без VPN, домашняя Ollama, [что работает без ПК (4:22)](https://youtu.be/Okd72xpQkPQ?t=262) и [замеры скорости (6:02)](https://youtu.be/Okd72xpQkPQ?t=362).
 
-> **Важно:** прошивка предназначена для **Xiaomi Mi Smart Speaker `L09G`** (RU с Марусей или Global **`AS09A`** с Google) с уже открытым SSH (`:22` или `:2222`). Это **не** Маруся Neo — перед стартом проверьте маркировку снизу колонки. Проприетарные образы Xiaomi в репозиторий и релизы **не включены**.
+> **Важно:** прошивка предназначена для устройства **Xiaomi Mi Smart Speaker `L09G`** (маркировка платы **`AS09A`**, версии RU с Марусей и Global с Google) с уже открытым SSH (`:22` или `:2222`). Колонка **Маруся Neo** для этой прошивки не подходит — перед стартом проверьте маркировку снизу колонки. Проприетарные образы Xiaomi в репозиторий и релизы **не включены**.
 
 ### Шаг 1. Скачайте релиз `v0.2.1`
 Перейдите в **[Releases (Latest `v0.2.1`)](https://github.com/Pavel-Danilin/takt-speaker/releases/latest)** и скачайте два файла в одну папку:
