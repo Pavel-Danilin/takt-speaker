@@ -77,3 +77,31 @@ func TestParseOfflineCommand(t *testing.T) {
 		}
 	}
 }
+
+func TestParseOfflineRadioStationQuery(t *testing.T) {
+	cases := []struct {
+		in      string
+		wantOK  bool
+		wantStr string
+	}{
+		{"поставь радио", true, ""},
+		{"включи радио", true, ""},
+		{"включи наше радио", true, "наше радио"},
+		{"включи пожалуйста радио джаз", true, "радио джаз"},
+		{"поставь радио маяк", true, "радио маяк"},
+		{"включи радио рекорд", true, "рекорд"},
+		{"поставь ретро фм", true, "ретро фм"},
+		{"кто изобрел радио", false, ""},
+		{"расскажи историю про радио", false, ""},
+	}
+	for _, tc := range cases {
+		got, ok := parseOfflineCommand(tc.in)
+		if ok != tc.wantOK {
+			t.Errorf("parseOfflineCommand(%q) ok=%v, want %v (got=%+v)", tc.in, ok, tc.wantOK, got)
+			continue
+		}
+		if ok && (got.Kind != "music_radio" || got.StrVal != tc.wantStr) {
+			t.Errorf("parseOfflineCommand(%q) = (%s, %q), want (music_radio, %q)", tc.in, got.Kind, got.StrVal, tc.wantStr)
+		}
+	}
+}

@@ -202,7 +202,7 @@ func TestV021SmartHomeEntitiesAndCustomSceneAPI(t *testing.T) {
 	}
 	var stResp map[string]any
 	_ = json.Unmarshal(rec.Body.Bytes(), &stResp)
-	if stResp["version"] != "0.2.1" || stResp["ha_configured"] != true || stResp["bridge_configured"] != false {
+	if stResp["version"] != "0.2.2" || stResp["ha_configured"] != true || stResp["bridge_configured"] != false || stResp["kws_ready"] != false {
 		t.Fatalf("unexpected /api/status flags: %v", stResp)
 	}
 	csrf, _ := stResp["csrf_token"].(string)

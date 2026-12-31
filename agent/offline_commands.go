@@ -94,6 +94,36 @@ func containsAny(padded string, phrases ...string) bool {
 	return false
 }
 
+// extractRadioQuery strips command filler words from a normalized radio command and returns the station query ("" for default).
+func extractRadioQuery(norm string) string {
+	skip := map[string]bool{
+		"включи": true, "поставь": true, "запусти": true, "играй": true,
+		"переключи": true, "пожалуйста": true, "станцию": true, "радиостанцию": true,
+		"на": true, "волну": true,
+	}
+	var kept []string
+	for _, tok := range strings.Fields(norm) {
+		if len(kept) == 0 && skip[tok] {
+			continue
+		}
+		if tok == "пожалуйста" || tok == "станцию" || tok == "радиостанцию" {
+			continue
+		}
+		kept = append(kept, tok)
+	}
+	q := strings.TrimSpace(strings.Join(kept, " "))
+	if q == "" || q == "радио" {
+		return ""
+	}
+	if _, ok := ResolveRURadio(q); ok {
+		return q
+	}
+	if strings.HasPrefix(q, "радио ") {
+		return strings.TrimSpace(strings.TrimPrefix(q, "радио "))
+	}
+	return q
+}
+
 // parseOfflineCommand matches common Russian speaker commands for 0 RUB local execution.
 func parseOfflineCommand(text string) (OfflineCmd, bool) {
 	norm := stripWakePhrase(text)
@@ -278,8 +308,17 @@ func parseOfflineCommand(text string) (OfflineCmd, bool) {
 		(containsAny(padded, "включи", "поставь", "запусти", "играй") && containsAny(padded, "музыку", "музыка", "волну", "волна")) {
 		return OfflineCmd{Kind: "music_wave"}, true
 	}
-	if containsAny(padded, "включи радио", "поставь радио", "радио") {
-		return OfflineCmd{Kind: "music_radio"}, true
+	hasPlayVerb := containsAny(padded, "включи", "поставь", "запусти", "играй", "переключи")
+	if hasPlayVerb && containsAny(padded, "радио", "радиостанцию") || norm == "радио" || strings.HasPrefix(norm, "радио ") {
+		return OfflineCmd{Kind: "music_radio", StrVal: extractRadioQuery(norm)}, true
+	}
+	if hasPlayVerb {
+		q := extractRadioQuery(norm)
+		if q != "" {
+			if _, ok := ResolveRURadio(q); ok {
+				return OfflineCmd{Kind: "music_radio", StrVal: q}, true
+			}
+		}
 	}
 
 	if containsAny(padded, "следующий трек", "следующий", "дальше", "переключи", "пропусти", "другой трек", "следующая песня") {
@@ -397,8 +436,9 @@ func ExecuteOfflineCommand(
 	case "music_radio":
 		if radio != nil {
 			PlayPhrase(audio, "radio")
+			query := cmd.StrVal
 			go func() {
-				if _, err := radio.PlayStation(""); err != nil {
+				if _, err := radio.PlayStation(query); err != nil {
 					PlayPhrase(audio, "error")
 				}
 			}()

@@ -403,6 +403,7 @@ func (w *WebServer) handleStatus(rw http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	kwsReady := w.wake != nil && w.wake.Available()
 	resp := map[string]any{
 		"ok":                   true,
 		"model":                prof.ID,
@@ -414,6 +415,7 @@ func (w *WebServer) handleStatus(rw http.ResponseWriter, r *http.Request) {
 		"stations":             stations,
 		"ha_configured":        haConfigured,
 		"bridge_configured":    bridgeConfigured,
+		"kws_ready":            kwsReady,
 		"wake_phrases_catalog": PublicWakePhraseCatalog(),
 		"device_name":          prof.Name,
 		"device_short":         prof.ShortName,
@@ -422,7 +424,7 @@ func (w *WebServer) handleStatus(rw http.ResponseWriter, r *http.Request) {
 		"input_mode":           prof.InputMode,
 		"led_mode":             prof.LEDMode,
 		"audio_profile":        map[string]any{"vad_rms": prof.VADThresholdRMS, "wake_silence_rms": prof.WakeMinSilenceRMS, "wake_music_rms": prof.WakeMinMusicRMS},
-		"version":              "0.2.1",
+		"version":              "0.2.2",
 		"mode":           w.runMode,
 		"uptime_sec":     int64(time.Since(w.startAt).Seconds()),
 		"ram_free_mb":    readRAMFreeMB(),
@@ -876,6 +878,10 @@ func (w *WebServer) handleTalk(rw http.ResponseWriter, r *http.Request) {
 	}
 	if w.voiceCascade == nil {
 		writeJSON(rw, http.StatusServiceUnavailable, map[string]string{"error": "голосовой каскад доступен только в режиме standalone"})
+		return
+	}
+	if w.wake == nil || !w.wake.Available() {
+		writeJSON(rw, http.StatusServiceUnavailable, map[string]string{"error": "голосовой пакет KWS (/data/ai-speaker/kws) не установлен — скачай takt-kws-ru-arm64.tar.gz или takt-kws-global-arm64.tar.gz из релиза GitHub (текстовый чат и Gemini Live работают и без KWS)"})
 		return
 	}
 	if w.audio != nil {

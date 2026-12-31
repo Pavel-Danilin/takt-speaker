@@ -810,6 +810,10 @@
         <span><strong>Микрофон выключен</strong> переключателем на корпусе колонки.</span>
         <span class="badge danger">Корпус</span>
       </div>
+      <div class="banner hidden" id="kwsBanner">
+        <span><strong>Голосовой пакет KWS не установлен (/data/ai-speaker/kws).</strong> Текстовый чат, радио, умный дом и «Поговорить» в Gemini Live работают, но для фраз активации и голоса в GigaChat / Ollama скачай <code>takt-kws-*.tar.gz</code> из релиза GitHub рядом с <code>takt-flasher</code>.</span>
+        <a class="btn btn-sm" href="https://github.com/Pavel-Danilin/takt-speaker/releases/latest" target="_blank" rel="noopener">Скачать KWS</a>
+      </div>
 
       <!-- SCREEN 1: ГЛАВНАЯ -->
       <section class="screen active" id="screen-home">
@@ -2535,10 +2539,10 @@
         if (Array.isArray(d.wake_phrases_catalog) && d.wake_phrases_catalog.length) state.wakeCatalog = d.wake_phrases_catalog;
         if (typeof d.ym_available === 'boolean') state.ymAvailable = d.ym_available;
         state.ymActive = !!d.ym_active; state.ymTrack = d.ym_track || '';
-        $('brandSub').textContent = (d.device_short || 'L09G') + ' · v' + (d.version || '0.2.1');
+        $('brandSub').textContent = (d.device_short || 'L09G') + ' · v' + (d.version || '0.2.2');
         $('roomDeviceName').textContent = d.device_name || 'Xiaomi Mi Smart Speaker';
         $('roomDeviceMeta').textContent = (d.led_state === 'muted' ? 'Микрофон выкл' : 'На связи · Wi-Fi OK');
-        $('devNotesText').textContent = `Версия: v${d.version || '0.2.1'} · Профиль: ${d.model || 'xiaomi-l09g'}`;
+        $('devNotesText').textContent = `Версия: v${d.version || '0.2.2'} · Профиль: ${d.model || 'xiaomi-l09g'}`;
 
         if (d.csrf_token) state.csrf = d.csrf_token;
         state.pinRequired = !!d.pin_required; state.authenticated = !!d.authenticated;
@@ -2550,6 +2554,10 @@
         $('lockBtn').classList.toggle('hidden', !state.pinRequired);
         if (state.pinRequired && !state.authenticated) $('pinModal').classList.add('open');
         $('micBanner').classList.toggle('hidden', !d.mic_hw_muted);
+        if ($('kwsBanner')) {
+          const showKwsWarn = d.kws_ready === false && (!d.mode || d.mode === 'standalone');
+          $('kwsBanner').classList.toggle('hidden', !showKwsWarn);
+        }
 
         if (typeof d.volume === 'number' && document.activeElement !== $('volRange')) {
           state.volume = d.volume; $('volRange').value = d.volume; $('volVal').textContent = d.volume + '%';

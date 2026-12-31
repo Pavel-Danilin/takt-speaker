@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -271,7 +272,7 @@ func (s *FlasherState) executeFlash(req FlashRequest) {
 		vol = 45
 	}
 
-	s.logf("Старт установки TAKT Speaker v0.2.1 → %s:%d (global=%v, mode=%s, vol=%d%%)", ip, port, isGlobal, mode, vol)
+	s.logf("Старт установки TAKT Speaker v0.2.2 → %s:%d (global=%v, mode=%s, vol=%d%%)", ip, port, isGlobal, mode, vol)
 	localMD5, size, err := fileMD5(binPath)
 	if err != nil {
 		s.logf("ОШИБКА: не найден бинарник %s: %v", binPath, err)
@@ -279,13 +280,20 @@ func (s *FlasherState) executeFlash(req FlashRequest) {
 	}
 	s.logf("Бинарник OK: %s (%.2f МБ, MD5 %s)", filepath.Base(binPath), float64(size)/1024/1024, localMD5)
 
-	// Step 1: Safety check (/data free space + never touch /data/speakerlab)
-	checkOut, err := runSSH(keyPath, ip, port, "uname -m; df -m /data | tail -n 1; test -d /data/speakerlab && echo SPEAKERLAB_OK || echo NO_SPEAKERLAB", nil)
+	// Step 1: Safety check (/data free space + KWS presence + never touch /data/speakerlab)
+	preCheckCmd := "uname -m; df -m /data | tail -n 1; test -d /data/speakerlab && echo SPEAKERLAB_OK || echo NO_SPEAKERLAB; test -x /data/ai-speaker/kws/sherpa-onnx-online-websocket-server && test -f /data/ai-speaker/kws/model/encoder.int8.onnx && echo KWS_PRESENT || echo KWS_MISSING"
+	if isGlobal {
+		// Free 68.8 MB stock /data/ota.zip before measuring free space on Global L09G.
+		preCheckCmd = "killall -9 mi_ota_service update_engine 2>/dev/null || true; mount --bind /system/bin/true /bin/mi_ota_service 2>/dev/null || true; rm -f /data/ota.zip 2>/dev/null || true; " + preCheckCmd
+	}
+	checkOut, err := runSSH(keyPath, ip, port, preCheckCmd, nil)
 	if err != nil {
 		s.logf("ОШИБКА SSH: %v (%s)", err, checkOut)
 		return
 	}
 	s.logf("Плата ответила:\n%s", checkOut)
+	freeMB := parseFreeDataMB(checkOut)
+	kwsPresent := strings.Contains(checkOut, "KWS_PRESENT")
 
 	// Step 2: Upload via raw SSH cat pipe (works without scp/sftp).
 	// On Global L09G /tmp is noexec, so stage directly inside /data/ai-speaker/.
@@ -318,18 +326,43 @@ func (s *FlasherState) executeFlash(req FlashRequest) {
 	}
 	s.logf("MD5 совпал байт-в-байт: %s", localMD5)
 
-	// Step 4: Backup previous binary, stop stock assistant + OTA updater, launch v0.2
+	// Step 3.5: Optional KWS voice package auto-install (/data/ai-speaker/kws)
+	expectedKWSName := "takt-kws-ru-arm64.tar.gz"
+	if isGlobal {
+		expectedKWSName = "takt-kws-global-arm64.tar.gz"
+	}
+	if kwsPresent {
+		s.logf("Голосовой пакет KWS уже установлен в /data/ai-speaker/kws — пропускаю распаковку.")
+	} else if kwsArchive := defaultKWSArchivePath(isGlobal); kwsArchive != "" {
+		if freeMB >= 0 && freeMB < 55 {
+			s.logf("ВНИМАНИЕ: в /data свободно только %d МБ (нужно >= 55 МБ для KWS) — пропускаю распаковку %s.", freeMB, filepath.Base(kwsArchive))
+		} else {
+			s.logf("Найден голосовой пакет %s — заливаю и распаковываю в /data/ai-speaker/kws ...", filepath.Base(kwsArchive))
+			kf, kerr := os.Open(kwsArchive)
+			if kerr != nil {
+				s.logf("ВНИМАНИЕ: не удалось открыть %s: %v", kwsArchive, kerr)
+			} else {
+				kwsCmd := "mkdir -p /data/ai-speaker && tar -xzf - -C /data/ai-speaker && chmod 755 /data/ai-speaker/kws/sherpa-onnx-online-websocket-server 2>/dev/null; chmod 755 /data/ai-speaker/kws/sherpa-onnx-online-websocket-server.bin /data/ai-speaker/kws/glibc64/ld-linux-aarch64.so.1 2>/dev/null || true; test -x /data/ai-speaker/kws/sherpa-onnx-online-websocket-server && test -f /data/ai-speaker/kws/model/encoder.int8.onnx && echo KWS_OK || echo KWS_FAIL"
+				kwsOut, krunErr := runSSH(keyPath, ip, port, kwsCmd, kf)
+				_ = kf.Close()
+				if krunErr != nil || !strings.Contains(kwsOut, "KWS_OK") {
+					s.logf("ВНИМАНИЕ: ошибка распаковки KWS: %v (%s)", krunErr, kwsOut)
+				} else {
+					s.logf("Голосовой пакет KWS установлен и проверен OK.")
+					kwsPresent = true
+				}
+			}
+		}
+	} else {
+		s.logf("ВНИМАНИЕ: %s не найден рядом с takt-flasher — фразы активации и голос в GigaChat/Ollama не заработают, пока не скачаешь архив KWS рядом с прошивальщиком и не повторишь установку (текстовый чат и Gemini Live будут работать).", expectedKWSName)
+	}
+
+	// Step 4: Backup previous binary, stop stock assistant (incl. SpeakerLab 1.2.3 vendor init.d) + disarm watchdog, launch v0.2.2
 	var startCmd string
 	if isGlobal {
-		startCmd = fmt.Sprintf(
-			"cp /data/ai-speaker/ai-speaker-agent /tmp/ai-speaker-agent.prev.bak 2>/dev/null || true; killall ai-speaker-agent 2>/dev/null || true; /bin/stop cast_receiver 2>/dev/null || true; /bin/stop iot_audio 2>/dev/null || true; /bin/stop panel_service 2>/dev/null || true; /bin/stop input_service 2>/dev/null || true; /bin/stop mute_service 2>/dev/null || true; /bin/stop ota_service 2>/dev/null || true; /bin/stop collectd 2>/dev/null || true; killall -9 process_manager cast_shell crash_uploader iot_audio_capture update_engine mi_ota_service 2>/dev/null || true; mount --bind /system/bin/true /bin/mi_ota_service 2>/dev/null || true; rm -f /data/ota.zip 2>/dev/null || true; sleep 1; amixer cset numid=4 on >/dev/null 2>&1 || true; mv %s /data/ai-speaker/ai-speaker-agent; chmod 755 /data/ai-speaker/ai-speaker-agent; cd /data/ai-speaker; HOME=/data/ai-speaker nohup /data/ai-speaker/ai-speaker-agent -mode %s -vol %d -web :8080 >/tmp/ai-speaker.log 2>&1 </dev/null & sleep 3; ps | grep ai-speaker-agent | grep -v grep",
-			stagePath, mode, vol,
-		)
+		startCmd = buildGlobalStartCommand(stagePath, mode, vol)
 	} else {
-		startCmd = fmt.Sprintf(
-			"mkdir -p /data/ai-speaker; mv /data/ai-speaker/ai-speaker-agent.bak /tmp/ai-speaker-agent.prev.bak 2>/dev/null || true; cp /data/ai-speaker/ai-speaker-agent /tmp/ai-speaker-agent.prev.bak 2>/dev/null || true; killall ai-speaker-agent 2>/dev/null || true; /etc/init.d/S97voice-agent.sh stop >/dev/null 2>&1 || true; /etc/init.d/S95telemetry.sh stop >/dev/null 2>&1 || true; killall telemetryd voice-agent okcall 2>/dev/null || true; printf 'V' > /dev/watchdog 2>/dev/null || true; sleep 1; mv %s /data/ai-speaker/ai-speaker-agent; chmod 755 /data/ai-speaker/ai-speaker-agent; nohup /data/ai-speaker/ai-speaker-agent -mode %s -vol %d -web :8080 >/tmp/ai-speaker.log 2>&1 </dev/null & sleep 3; ps | grep '[a]i-speaker-agent'",
-			stagePath, mode, vol,
-		)
+		startCmd = buildRUStartCommand(stagePath, mode, vol)
 	}
 	startOut, err := runSSH(keyPath, ip, port, startCmd, nil)
 	if err != nil {
@@ -352,10 +385,67 @@ func (s *FlasherState) executeFlash(req FlashRequest) {
 		s.lastOK = true
 		s.lastURL = panelURL
 		s.mu.Unlock()
-		s.logf("ГОТОВО! Панель колонки жива: %s", panelURL)
+		if kwsPresent {
+			s.logf("ГОТОВО! Панель колонки жива (KWS OK): %s", panelURL)
+		} else {
+			s.logf("Панель колонки жива (но без KWS — см. предупреждение выше): %s", panelURL)
+		}
 	} else {
 		s.logf("ВНИМАНИЕ: /api/status вернул HTTP %d", resp.StatusCode)
 	}
+}
+
+func defaultKWSArchivePath(isGlobal bool) string {
+	names := []string{"takt-kws-ru-arm64.tar.gz", "takt-kws-arm64.tar.gz"}
+	if isGlobal {
+		names = []string{"takt-kws-global-arm64.tar.gz", "takt-kws-arm64.tar.gz"}
+	}
+	var dirs []string
+	if exe, err := os.Executable(); err == nil {
+		dirs = append(dirs, filepath.Dir(exe))
+	}
+	dirs = append(dirs, ".")
+	for _, d := range dirs {
+		for _, n := range names {
+			p := filepath.Join(d, n)
+			if st, err := os.Stat(p); err == nil && !st.IsDir() && st.Size() > 1024*1024 {
+				return p
+			}
+		}
+	}
+	return ""
+}
+
+// parseFreeDataMB extracts available megabytes from BusyBox `df -m /data` output (-1 if unknown).
+func parseFreeDataMB(out string) int {
+	for _, line := range strings.Split(out, "\n") {
+		fields := strings.Fields(line)
+		for i, f := range fields {
+			if strings.HasSuffix(f, "%") && i >= 1 {
+				if v, err := strconv.Atoi(fields[i-1]); err == nil && v >= 0 {
+					return v
+				}
+			}
+		}
+	}
+	return -1
+}
+
+func buildGlobalStartCommand(stagePath, mode string, vol int) string {
+	return fmt.Sprintf(
+		"cp /data/ai-speaker/ai-speaker-agent /tmp/ai-speaker-agent.prev.bak 2>/dev/null || true; killall ai-speaker-agent 2>/dev/null || true; /bin/stop cast_receiver 2>/dev/null || true; /bin/stop iot_audio 2>/dev/null || true; /bin/stop panel_service 2>/dev/null || true; /bin/stop input_service 2>/dev/null || true; /bin/stop mute_service 2>/dev/null || true; /bin/stop ota_service 2>/dev/null || true; /bin/stop collectd 2>/dev/null || true; killall -9 process_manager cast_shell crash_uploader iot_audio_capture update_engine mi_ota_service 2>/dev/null || true; mount --bind /system/bin/true /bin/mi_ota_service 2>/dev/null || true; rm -f /data/ota.zip 2>/dev/null || true; sleep 1; amixer cset numid=4 on >/dev/null 2>&1 || true; mv %s /data/ai-speaker/ai-speaker-agent; chmod 755 /data/ai-speaker/ai-speaker-agent; cd /data/ai-speaker; HOME=/data/ai-speaker nohup /data/ai-speaker/ai-speaker-agent -mode %s -vol %d -web :8080 >/tmp/ai-speaker.log 2>&1 </dev/null & sleep 3; ps | grep ai-speaker-agent | grep -v grep",
+		stagePath, mode, vol,
+	)
+}
+
+// buildRUStartCommand stops stock Marusia services across both SpeakerLab 1.0 (/etc/init.d)
+// and SpeakerLab 1.2.3 (vendor init.d / vendor-service), waits until voice-agent releases /dev/watchdog,
+// disarms watchdog safely with 'V', never touches /data/speakerlab or S99sysmon.sh, and starts v0.2.2.
+func buildRUStartCommand(stagePath, mode string, vol int) string {
+	return fmt.Sprintf(
+		"mkdir -p /data/ai-speaker /data/ai-speaker/backup_init; mv /data/ai-speaker/ai-speaker-agent.bak /tmp/ai-speaker-agent.prev.bak 2>/dev/null || true; cp /data/ai-speaker/ai-speaker-agent /tmp/ai-speaker-agent.prev.bak 2>/dev/null || true; killall ai-speaker-agent 2>/dev/null || true; if command -v vendor-service >/dev/null 2>&1; then for svc in voice-agent telemetry okcall; do vendor-service stop \"$svc\" >/dev/null 2>&1 || true; done; fi; for d in /etc/init.d /vendor/etc/init.d /data/vendor/etc/init.d /usr/vendor/etc/init.d; do for s in S97voice-agent.sh S95telemetry.sh S97okcall.sh; do if [ -x \"$d/$s\" ] || [ -f \"$d/$s\" ]; then cp \"$d/$s\" \"/data/ai-speaker/backup_init/$s\" 2>/dev/null || true; \"$d/$s\" stop >/dev/null 2>&1 || sh \"$d/$s\" stop >/dev/null 2>&1 || true; fi; done; done; killall telemetryd voice-agent okcall 2>/dev/null || true; i=0; while [ \"$i\" -lt 6 ] && pidof voice-agent >/dev/null 2>&1; do killall -9 voice-agent 2>/dev/null || true; sleep 1; i=$((i+1)); done; printf 'V' > /dev/watchdog 2>/dev/null || true; sleep 1; mv %s /data/ai-speaker/ai-speaker-agent; chmod 755 /data/ai-speaker/ai-speaker-agent; nohup /data/ai-speaker/ai-speaker-agent -mode %s -vol %d -web :8080 >/tmp/ai-speaker.log 2>&1 </dev/null & sleep 3; ps | grep '[a]i-speaker-agent'",
+		stagePath, mode, vol,
+	)
 }
 
 const uiHTML = `<!DOCTYPE html>
@@ -382,8 +472,8 @@ const uiHTML = `<!DOCTYPE html>
 </head>
 <body>
 <div class="wrap">
-  <h1>TAKT Flasher · v0.2.1</h1>
-  <p>Однокнопочная установка автономной прошивки на Xiaomi Mi Smart Speaker (L09G / AS09A) с включённым SSH. Проприетарные образы Xiaomi не вшиты.</p>
+  <h1>TAKT Flasher · v0.2.2</h1>
+  <p>Однокнопочная установка автономной прошивки и голосового пакета KWS на Xiaomi Mi Smart Speaker (L09G / AS09A · SpeakerLab 1.0 и 1.2.3). Положи рядом <code>takt-kws-ru-arm64.tar.gz</code> (или <code>takt-kws-global-arm64.tar.gz</code>) для автоустановки голоса.</p>
   <div class="card">
     <div class="row" style="margin-bottom:10px;">
       <button class="sec" onclick="scan()">1. Найти колонку в сети</button>
@@ -405,7 +495,7 @@ const uiHTML = `<!DOCTYPE html>
         <option value="standalone">Автономный (без ПК — Gemini / OpenRouter / Ollama / радио)</option>
         <option value="bridge">Bridge v0.1 (через Python-сервер на ПК)</option>
       </select>
-      <button onclick="flash()">2. Установить TAKT Speaker v0.2.1</button>
+      <button onclick="flash()">2. Установить TAKT Speaker v0.2.2</button>
       <div id="doneLink"></div>
     </div>
   </div>
