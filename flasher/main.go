@@ -273,7 +273,7 @@ func (s *FlasherState) executeFlash(req FlashRequest) {
 		vol = 45
 	}
 
-	s.logf("Старт установки TAKT Speaker v0.2.3 → %s:%d (global=%v, mode=%s, vol=%d%%)", ip, port, isGlobal, mode, vol)
+	s.logf("Старт установки TAKT Speaker v0.2.4 → %s:%d (global=%v, mode=%s, vol=%d%%)", ip, port, isGlobal, mode, vol)
 	localMD5, size, err := fileMD5(binPath)
 	if err != nil {
 		s.logf("ОШИБКА: не найден бинарник %s: %v", binPath, err)
@@ -281,8 +281,8 @@ func (s *FlasherState) executeFlash(req FlashRequest) {
 	}
 	s.logf("Бинарник OK: %s (%.2f МБ, MD5 %s)", filepath.Base(binPath), float64(size)/1024/1024, localMD5)
 
-	// Step 1: Safety check (/data free space + KWS presence + never touch /data/speakerlab)
-	preCheckCmd := "uname -m; df -m /data | tail -n 1; test -d /data/speakerlab && echo SPEAKERLAB_OK || echo NO_SPEAKERLAB; test -x /data/ai-speaker/kws/sherpa-onnx-online-websocket-server && test -f /data/ai-speaker/kws/model/encoder.int8.onnx && echo KWS_PRESENT || echo KWS_MISSING"
+	// Step 1: Safety check (/data free space + KWS presence + never touch /data/speakerlab*)
+	preCheckCmd := "uname -m; df -m /data | tail -n 1; (test -d /data/speakerlab || test -d /data/speakerlab-system) && echo SPEAKERLAB_OK || echo NO_SPEAKERLAB; test -x /data/ai-speaker/kws/sherpa-onnx-online-websocket-server && test -f /data/ai-speaker/kws/model/encoder.int8.onnx && echo KWS_PRESENT || echo KWS_MISSING"
 	if isGlobal {
 		// Free 68.8 MB stock /data/ota.zip before measuring free space on Global L09G.
 		preCheckCmd = "killall -9 mi_ota_service update_engine 2>/dev/null || true; mount --bind /system/bin/true /bin/mi_ota_service 2>/dev/null || true; rm -f /data/ota.zip 2>/dev/null || true; " + preCheckCmd
@@ -380,7 +380,8 @@ func (s *FlasherState) executeFlash(req FlashRequest) {
 	}
 afterKWS:
 
-	// Step 4: Backup previous binary, stop stock assistant (incl. SpeakerLab 1.2.3 vendor init.d) + disarm watchdog, launch v0.2.2
+	// Step 4: Backup previous binary, stop stock assistant (incl. SpeakerLab 1.2.3 /opt/marusya-*/init.d),
+	// install persistent autostart (survives power cycle without breaking dbus/pulseaudio/SSH), and launch v0.2.4.
 	var startCmd string
 	if isGlobal {
 		startCmd = buildGlobalStartCommand(stagePath, mode, vol)
@@ -393,6 +394,17 @@ afterKWS:
 		return
 	}
 	s.logf("Процесс запущен:\n%s", startOut)
+
+	if !isGlobal {
+		autoOut, autoErr := runSSH(keyPath, ip, port, "sh -s", strings.NewReader(buildRUAutostartCommand(mode, vol)+"\n"))
+		if autoErr != nil {
+			s.logf("ВНИМАНИЕ: автозапуск после перезагрузки не установился (%v: %s)", autoErr, autoOut)
+		} else if strings.Contains(autoOut, "AUTOSTART_OK:") {
+			s.logf("Постоянный автозапуск установлен (переживает выключение из розетки): %s", autoOut)
+		} else {
+			s.logf("Автозапуск: %s (оригинальные скрипты не изменены)", autoOut)
+		}
+	}
 
 	// Step 5: Verify HTTP health on :8080/api/status
 	panelURL := fmt.Sprintf("http://%s:8080", ip)
@@ -462,13 +474,61 @@ func buildGlobalStartCommand(stagePath, mode string, vol int) string {
 }
 
 // buildRUStartCommand stops stock Marusia services across both SpeakerLab 1.0 (/etc/init.d)
-// and SpeakerLab 1.2.3 (vendor init.d / vendor-service), waits until voice-agent releases /dev/watchdog,
-// disarms watchdog safely with 'V', never touches /data/speakerlab or S99sysmon.sh, and starts v0.2.2.
+// and SpeakerLab 1.2.3 (/opt/marusya-*/init.d + vendor-service), waits until voice-agent releases /dev/watchdog,
+// disarms watchdog safely with 'V' only if voice-agent was running, never touches /data/speakerlab* or S99sysmon.sh, and starts v0.2.4.
 func buildRUStartCommand(stagePath, mode string, vol int) string {
 	return fmt.Sprintf(
-		"mkdir -p /data/ai-speaker /data/ai-speaker/backup_init; mv /data/ai-speaker/ai-speaker-agent.bak /tmp/ai-speaker-agent.prev.bak 2>/dev/null || true; cp /data/ai-speaker/ai-speaker-agent /tmp/ai-speaker-agent.prev.bak 2>/dev/null || true; killall ai-speaker-agent 2>/dev/null || true; if command -v vendor-service >/dev/null 2>&1; then for svc in voice-agent telemetry okcall; do vendor-service stop \"$svc\" >/dev/null 2>&1 || true; done; fi; for d in /etc/init.d /vendor/etc/init.d /data/vendor/etc/init.d /usr/vendor/etc/init.d; do for s in S97voice-agent.sh S95telemetry.sh S97okcall.sh; do if [ -x \"$d/$s\" ] || [ -f \"$d/$s\" ]; then cp \"$d/$s\" \"/data/ai-speaker/backup_init/$s\" 2>/dev/null || true; \"$d/$s\" stop >/dev/null 2>&1 || sh \"$d/$s\" stop >/dev/null 2>&1 || true; fi; done; done; killall telemetryd voice-agent okcall 2>/dev/null || true; i=0; while [ \"$i\" -lt 6 ] && pidof voice-agent >/dev/null 2>&1; do killall -9 voice-agent 2>/dev/null || true; sleep 1; i=$((i+1)); done; printf 'V' > /dev/watchdog 2>/dev/null || true; sleep 1; mv %s /data/ai-speaker/ai-speaker-agent; chmod 755 /data/ai-speaker/ai-speaker-agent; nohup /data/ai-speaker/ai-speaker-agent -mode %s -vol %d -web :8080 >/tmp/ai-speaker.log 2>&1 </dev/null & sleep 3; ps | grep '[a]i-speaker-agent'",
+		"mkdir -p /data/ai-speaker /data/ai-speaker/backup_init; mv /data/ai-speaker/ai-speaker-agent.bak /tmp/ai-speaker-agent.prev.bak 2>/dev/null || true; cp /data/ai-speaker/ai-speaker-agent /tmp/ai-speaker-agent.prev.bak 2>/dev/null || true; killall ai-speaker-agent 2>/dev/null || true; VA_WAS_UP=0; pidof voice-agent >/dev/null 2>&1 && VA_WAS_UP=1; for d in /etc/init.d /opt/marusya-*/init.d /vendor/etc/init.d /data/vendor/etc/init.d; do for s in S97voice-agent.sh S95telemetry.sh S97okcall.sh; do if [ -x \"$d/$s\" ] || [ -f \"$d/$s\" ]; then [ ! -f \"/data/ai-speaker/backup_init/$s\" ] && cp \"$d/$s\" \"/data/ai-speaker/backup_init/$s\" 2>/dev/null || true; \"$d/$s\" stop >/dev/null 2>&1 || sh \"$d/$s\" stop >/dev/null 2>&1 || true; fi; done; done; killall telemetryd voice-agent okcall 2>/dev/null || true; if [ \"$VA_WAS_UP\" = \"1\" ]; then i=0; while [ \"$i\" -lt 6 ] && pidof voice-agent >/dev/null 2>&1; do killall -9 voice-agent 2>/dev/null || true; sleep 1; i=$((i+1)); done; printf 'V' > /dev/watchdog 2>/dev/null || true; fi; sleep 1; mv %s /data/ai-speaker/ai-speaker-agent; chmod 755 /data/ai-speaker/ai-speaker-agent; cd /data/ai-speaker; HOME=/data/ai-speaker nohup /data/ai-speaker/ai-speaker-agent -mode %s -vol %d -web :8080 >/tmp/ai-speaker.log 2>&1 </dev/null & sleep 3; ps | grep '[a]i-speaker-agent'",
 		stagePath, mode, vol,
 	)
+}
+
+// buildRUAutostartCommand installs a reversible persistent autostart hook on RU L09G
+// (works on both SpeakerLab 1.2.x /opt/marusya-*/init.d/S97voice-agent.sh and SpeakerLab 1.0 /etc/init.d/S97voice-agent.sh).
+// Preserves dbus/pulseaudio startup in SpeakerLab vendor-service (never creates vendor-disabled or removes bin/voice-agent),
+// never touches boot-core, dropbear, /data/speakerlab*, or S99sysmon.sh, and never triggers /dev/watchdog on a clean reboot.
+func buildRUAutostartCommand(mode string, vol int) string {
+	return fmt.Sprintf(`VA=$(find / /data -xdev -name "S97voice-agent.sh" 2>/dev/null | grep -v '/data/ai-speaker/' | head -n 1)
+if [ -z "$VA" ]; then
+  echo "AUTOSTART_SKIP: S97voice-agent.sh not found"
+  exit 0
+fi
+DIR=$(dirname "$VA")
+mkdir -p /data/ai-speaker/backup_init
+for s in S97voice-agent.sh S95telemetry.sh S97okcall.sh; do
+  if [ -f "$DIR/$s" ] && [ ! -f "/data/ai-speaker/backup_init/$s" ]; then
+    cp "$DIR/$s" "/data/ai-speaker/backup_init/$s"
+  fi
+done
+chmod 644 "$DIR/S95telemetry.sh" "$DIR/S97okcall.sh" 2>/dev/null || true
+cat > "$VA" << 'EOF'
+#!/bin/sh
+case "$1" in
+  stop)
+    killall ai-speaker-agent 2>/dev/null || true
+    ;;
+  *)
+    (
+      sleep 4
+      if pidof voice-agent >/dev/null 2>&1; then
+        killall telemetryd voice-agent okcall 2>/dev/null || true
+        i=0
+        while [ "$i" -lt 6 ] && pidof voice-agent >/dev/null 2>&1; do
+          killall -9 voice-agent 2>/dev/null || true
+          sleep 1
+          i=$((i+1))
+        done
+        printf "V" > /dev/watchdog 2>/dev/null || true
+      fi
+      killall ai-speaker-agent 2>/dev/null || true
+      cd /data/ai-speaker
+      HOME=/data/ai-speaker nohup /data/ai-speaker/ai-speaker-agent -mode %s -vol %d -web :8080 >/tmp/ai-speaker.log 2>&1 </dev/null &
+    ) &
+    ;;
+esac
+EOF
+chmod 755 "$VA"
+echo "AUTOSTART_OK:$VA"`, mode, vol)
 }
 
 const uiHTML = `<!DOCTYPE html>
@@ -495,8 +555,8 @@ const uiHTML = `<!DOCTYPE html>
 </head>
 <body>
 <div class="wrap">
-  <h1>TAKT Flasher · v0.2.3</h1>
-  <p>Однокнопочная установка автономной прошивки и голосового пакета KWS на Xiaomi Mi Smart Speaker (L09G / AS09A · SpeakerLab 1.0 и 1.2.3). Положи рядом <code>takt-kws-ru-arm64.tar.gz</code> (или <code>takt-kws-global-arm64.tar.gz</code>) для автоустановки голоса.</p>
+  <h1>TAKT Flasher · v0.2.4</h1>
+  <p>Однокнопочная установка автономной прошивки, голосового пакета KWS и постоянного автозапуска (переживает выключение из розетки на SpeakerLab 1.0 и 1.2.3). Положи рядом <code>takt-kws-ru-arm64.tar.gz</code> (или <code>takt-kws-global-arm64.tar.gz</code>) для автоустановки голоса.</p>
   <div class="card">
     <div class="row" style="margin-bottom:10px;">
       <button class="sec" onclick="scan()">1. Найти колонку в сети</button>
@@ -518,7 +578,7 @@ const uiHTML = `<!DOCTYPE html>
         <option value="standalone">Автономный (без ПК — Gemini / OpenRouter / Ollama / радио)</option>
         <option value="bridge">Bridge v0.1 (через Python-сервер на ПК)</option>
       </select>
-      <button onclick="flash()">2. Установить TAKT Speaker v0.2.3</button>
+      <button onclick="flash()">2. Установить TAKT Speaker v0.2.4</button>
       <div id="doneLink"></div>
     </div>
   </div>

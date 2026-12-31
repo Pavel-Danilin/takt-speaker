@@ -1,6 +1,6 @@
-# Пошаговая инструкция для новичков: установка и настройка TAKT Speaker `v0.2.3`
+# Пошаговая инструкция для новичков: установка и настройка TAKT Speaker `v0.2.4`
 
-Это подробный разбор от распаковки релиза до первого живого разговора с колонкой **Xiaomi Mi Smart Speaker (`L09G`)**. Каждый шаг проверен на прошивке `v0.2.3`, утилите `takt-flasher` (совместима со **SpeakerLab 1.0 и 1.2.3**, `BusyBox` без `tar -z` и Global `AS09A`) и встроенном веб-пульте.
+Это подробный разбор от распаковки релиза до первого живого разговора с колонкой **Xiaomi Mi Smart Speaker (`L09G`)**. Каждый шаг проверен на прошивке `v0.2.4`, утилите `takt-flasher` (совместима со **SpeakerLab 1.0 и 1.2.3**, постоянный автозапуск после выключения из розетки, `BusyBox` без `tar -z` и Global `AS09A`) и встроенном веб-пульте.
 
 > Веб-версия этой инструкции с удобной навигацией на телефоне: **[taktlab.ru/blog/l09g-v02-setup-guide/](https://taktlab.ru/blog/l09g-v02-setup-guide/)**
 
@@ -26,7 +26,7 @@
 ## Шаг 1. Установка прошивки через `takt-flasher` (Windows и macOS)
 
 ### 1.1. Что скачать с GitHub
-Открой страницу последнего релиза **[TAKT Speaker v0.2.3](https://github.com/Pavel-Danilin/takt-speaker/releases/latest)** и сохрани **в одну папку** четыре файла:
+Открой страницу последнего релиза **[TAKT Speaker v0.2.4](https://github.com/Pavel-Danilin/takt-speaker/releases/latest)** и сохрани **в одну папку** четыре файла:
 
 1. **Прошивку самой колонки** (нужна всем, независимо от твоего ПК):
    - `ai-speaker-agent-linux-arm64` — переименуй этот файл рядом с прошивальщиком в **`ai-speaker-agent`** (без расширения), тогда утилита найдёт его сама.
@@ -85,11 +85,11 @@ TAKT Flasher UI: http://127.0.0.1:8790
    - **`RU · ...:22`** — российская `L09G` (порт **`22`**, ключ по умолчанию `~/.ssh/xiaomi_speaker`);
    - **`Global · ...:2222`** — глобальная `L09G` / `AS09A` (порт **`2222`**, ключ по умолчанию `~/.ssh/l09g_global_ecdsa`).
 3. **Если колонка не нашлась автоматически:** посмотри её IP в списке подключённых устройств на своём роутере, впиши адрес вручную в поле **«IP-адрес колонки»** (например, `192.168.1.50`), выбери свою версию (`22` или `2222`) и при необходимости укажи точный путь к своему SSH-ключу.
-4. Оставь режим **«Автономный (без ПК)»** и нажми **«2. Установить TAKT Speaker v0.2.3»**.
-5. В окне логов внизу ты увидишь проверку свободного места, загрузку бинарника, сверку **`MD5 совпал байт-в-байт`**, потоковую распаковку голосового пакета KWS (если `.tar.gz` лежит рядом), остановку штатных служб (включая **SpeakerLab 1.2.3** `vendor init.d` и безопасное разоружение `/dev/watchdog` на RU, либо блокировку `mi_ota_service` на Global), а под кнопкой появится зелёная ссылка вида **`http://192.168.1.50:8080`**.
+4. Оставь режим **«Автономный (без ПК)»** и нажми **«2. Установить TAKT Speaker v0.2.4»**.
+5. В окне логов внизу ты увидишь проверку свободного места, загрузку бинарника, сверку **`MD5 совпал байт-в-байт`**, потоковую распаковку голосового пакета KWS (если `.tar.gz` лежит рядом), установку **постоянного обратимого автозапуска** на RU (`AUTOSTART_OK`, переживает выключение из розетки на **SpeakerLab 1.0 и 1.2.3**, оригиналы сохраняются в `/data/ai-speaker/backup_init/`), а под кнопкой появится зелёная ссылка вида **`http://192.168.1.50:8080`**.
 
 > **Если хочешь доустановить KWS вручную по SSH (работает на BusyBox без `tar -z`):** разжми архив на компьютере и отправь поток в `tar -xf -`:
-> `gzip -dc takt-kws-ru-arm64.tar.gz | ssh root@<IP> "mkdir -p /data/ai-speaker && tar -xf - -C /data/ai-speaker"` *(для Global укажи `-p 2222` и `takt-kws-global-arm64.tar.gz`; на Windows проще просто запустить `takt-flasher v0.2.3`)*.
+> `gzip -dc takt-kws-ru-arm64.tar.gz | ssh root@<IP> "mkdir -p /data/ai-speaker && tar -xf - -C /data/ai-speaker"` *(для Global укажи `-p 2222` и `takt-kws-global-arm64.tar.gz`; на Windows проще просто запустить `takt-flasher v0.2.4`)*.
 
 ---
 
@@ -285,7 +285,7 @@ mount | grep mi_ota_service
 
 ## Полезные ссылки
 - **3D-гайд по пайке и получению SSH (RU / Global):** [taktlab.ru/blog/l09g-ru-vs-global-uart/](https://taktlab.ru/blog/l09g-ru-vs-global-uart/)
-- **Релиз `v0.2.3` (прошивка, `takt-flasher` и KWS-пакеты):** [github.com/Pavel-Danilin/takt-speaker/releases/latest](https://github.com/Pavel-Danilin/takt-speaker/releases/latest)
+- **Релиз `v0.2.4` (прошивка, `takt-flasher` и KWS-пакеты):** [github.com/Pavel-Danilin/takt-speaker/releases/latest](https://github.com/Pavel-Danilin/takt-speaker/releases/latest)
 - **Сайт проекта (помощь и прошивка):** [taktlab.ru/l09g/](https://taktlab.ru/l09g/)
 - **Поддержать открытый проект:** [taktlab.ru/support/](https://taktlab.ru/support/)
 - **Обновления и вопросы в Telegram:** [@taktlab](https://t.me/taktlab)

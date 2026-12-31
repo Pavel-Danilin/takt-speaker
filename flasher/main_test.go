@@ -24,8 +24,7 @@ func TestParseFreeDataMB(t *testing.T) {
 func TestBuildRUStartCommandSpeakerLab123Safety(t *testing.T) {
 	cmd := buildRUStartCommand("/tmp/ai-speaker-agent.new", "standalone", 45)
 	for _, must := range []string{
-		"vendor-service",
-		"/vendor/etc/init.d",
+		"/opt/marusya-*/init.d",
 		"/etc/init.d",
 		"S97voice-agent.sh",
 		"S95telemetry.sh",
@@ -38,15 +37,34 @@ func TestBuildRUStartCommandSpeakerLab123Safety(t *testing.T) {
 			t.Errorf("RU start command missing %q: %s", must, cmd)
 		}
 	}
-	// Never touch protected SpeakerLab or sysmon files
-	for _, forbidden := range []string{"rm -rf /data/speakerlab", "S99sysmon"} {
+	for _, forbidden := range []string{"rm -rf /data/speakerlab", "S99sysmon", "vendor-disabled"} {
 		if strings.Contains(cmd, forbidden) {
 			t.Errorf("RU start command must never touch %q", forbidden)
 		}
 	}
-	// Watchdog magic close must happen AFTER waiting for voice-agent exit
 	if strings.Index(cmd, "pidof voice-agent") > strings.Index(cmd, "printf 'V' > /dev/watchdog") {
 		t.Error("watchdog disarm must run after waiting for voice-agent to exit")
+	}
+}
+
+func TestBuildRUAutostartCommandSafety(t *testing.T) {
+	cmd := buildRUAutostartCommand("standalone", 45)
+	for _, must := range []string{
+		`find / /data -xdev -name "S97voice-agent.sh"`,
+		`grep -v '/data/ai-speaker/'`,
+		`/data/ai-speaker/backup_init/`,
+		`chmod 644 "$DIR/S95telemetry.sh" "$DIR/S97okcall.sh"`,
+		`if pidof voice-agent`,
+		`AUTOSTART_OK:$VA`,
+	} {
+		if !strings.Contains(cmd, must) {
+			t.Errorf("RU autostart command missing %q", must)
+		}
+	}
+	for _, forbidden := range []string{"vendor-disabled", "boot-core", "dropbear", "S99sysmon", "-watchdog"} {
+		if strings.Contains(cmd, forbidden) {
+			t.Errorf("RU autostart command must never touch/use %q", forbidden)
+		}
 	}
 }
 

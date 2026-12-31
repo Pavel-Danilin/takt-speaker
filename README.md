@@ -29,19 +29,19 @@
 <br>
 
 <p align="center">
-  <a href="#быстрая-установка-v023">
-    <img src="docs/readme/install.png" alt="Установка TAKT Speaker v0.2.3 за 3 шага: проверь L09G, запусти takt-flasher, открой веб-пульт" width="100%">
+  <a href="#быстрая-установка-v024">
+    <img src="docs/readme/install.png" alt="Установка TAKT Speaker v0.2.4 за 3 шага: проверь L09G, запусти takt-flasher, открой веб-пульт" width="100%">
   </a>
 </p>
 
 ---
 
-## Быстрая установка `v0.2.3`
+## Быстрая установка `v0.2.4`
 
-> ✨ **Что нового в `v0.2.3` (хотфикс распаковки KWS на BusyBox):**
-> - **`takt-flasher v0.2.3` сам разжимает `.tar.gz` на ПК** (через встроенный Go `compress/gzip`) и передаёт чистый несжатый поток в `tar -xf -` на колонку — полностью решает ошибку `tar: invalid option -- 'z'` на `BusyBox v1.33.1`, не создаёт временных архивов на `/data` и автоматически подчищает остатки при сбое.
-> - **Облегчённые чистые `USTAR` KWS-архивы** (без PAX-заголовков и без лишних `4,8 МБ` неиспользуемых библиотек): RU `L09G` теперь занимает всего `41,9 МБ` распакованным (`takt-kws-ru-arm64.tar.gz` `27,4 МБ`), Global `L09G` — `46,1 МБ` (`takt-kws-global-arm64.tar.gz` `29,1 МБ`).
-> - Плюс все улучшения `v0.2.2` / `v0.2.1`: поддержка **SpeakerLab 1.2.3**, баннер KWS в веб-пульте, фикс офлайн-радио, универсальный Home Assistant с экрана, ★ избранные плитки, конструктор своих сценариев (`0 ₽`), характер и 7 голосов ИИ, ползунок микрофона, фразы активации, Яндекс Музыка и своё радио.
+> ✨ **Что нового в `v0.2.4` (постоянный автозапуск после выключения из розетки):**
+> - **Автозапуск переживает перезагрузку из розетки на RU `L09G` (SpeakerLab 1.0 и 1.2.3):** `takt-flasher v0.2.4` сам находит `S97voice-agent.sh` (`/opt/marusya-*/init.d/` на SpeakerLab 1.2.x или `/etc/init.d/` на 1.0), сохраняет оригиналы Маруси в `/data/ai-speaker/backup_init/`, сохраняет запуск звука/dbus и прописывает чистый обратимый автозапуск `TAKT Speaker` без ребут-лупов.
+> - **Потоковая распаковка KWS без `tar -z` (`v0.2.3`) + облегчённые `USTAR` KWS-архивы** (`41,9 МБ` распак. для RU, `46,1 МБ` для Global).
+> - Плюс все возможности `v0.2.2` / `v0.2.1`: баннер KWS, фикс офлайн-радио, универсальный Home Assistant с экрана, ★ избранные плитки, конструктор своих сценариев (`0 ₽`), характер и 7 голосов ИИ, ползунок микрофона, фразы активации, Яндекс Музыка и своё радио.
 
 > 📖 **Прошиваешь впервые? Начни с подробных гайдов:**
 > - **[Подробная пошаговая инструкция для новичков](docs/GUIDE_BEGINNER.md)** — полный разбор со скриншотами `takt-flasher`, KWS, GigaChat-2, домашней Ollama, Gemini Live, Home Assistant и сценариев;
@@ -51,22 +51,22 @@
 
 > **Важно:** прошивка предназначена для устройства **Xiaomi Mi Smart Speaker `L09G`** (маркировка платы **`AS09A`**, версии RU с Марусей · **SpeakerLab `1.0` и `1.2.3`**, и Global с Google) с уже открытым SSH (`:22` или `:2222`). Колонка **Маруся Neo** для этой прошивки не подходит — перед стартом проверьте маркировку снизу колонки. Проприетарные образы Xiaomi в репозиторий и релизы **не включены**.
 
-### Шаг 1. Скачайте релиз `v0.2.3`
-Перейдите в **[Releases (Latest `v0.2.3`)](https://github.com/Pavel-Danilin/takt-speaker/releases/latest)** и скачайте **в одну папку** три файла:
+### Шаг 1. Скачайте релиз `v0.2.4`
+Перейдите в **[Releases (Latest `v0.2.4`)](https://github.com/Pavel-Danilin/takt-speaker/releases/latest)** и скачайте **в одну папку** три файла:
 - **`ai-speaker-agent-linux-arm64`** — автономная прошивка для колонки (можно переименовать в `ai-speaker-agent` рядом с прошивальщиком);
 - **Голосовой пакет KWS** под вашу версию колонки (для фраз активации и голоса в GigaChat / Ollama, 100% open-source Apache-2.0 / MIT, чистый `USTAR`):
-  - RU `L09G` (Маруся): [`takt-kws-ru-arm64.tar.gz`](https://github.com/Pavel-Danilin/takt-speaker/releases/download/v0.2.3/takt-kws-ru-arm64.tar.gz)
-  - Global `L09G` (`AS09A`): [`takt-kws-global-arm64.tar.gz`](https://github.com/Pavel-Danilin/takt-speaker/releases/download/v0.2.3/takt-kws-global-arm64.tar.gz)
+  - RU `L09G` (Маруся): [`takt-kws-ru-arm64.tar.gz`](https://github.com/Pavel-Danilin/takt-speaker/releases/download/v0.2.4/takt-kws-ru-arm64.tar.gz)
+  - Global `L09G` (`AS09A`): [`takt-kws-global-arm64.tar.gz`](https://github.com/Pavel-Danilin/takt-speaker/releases/download/v0.2.4/takt-kws-global-arm64.tar.gz)
 - **`takt-flasher`** под вашу ОС:
-  - Windows (64-bit): [`takt-flasher-windows-amd64.exe`](https://github.com/Pavel-Danilin/takt-speaker/releases/download/v0.2.3/takt-flasher-windows-amd64.exe)
-  - macOS Apple Silicon (M1–M4): [`takt-flasher-darwin-arm64`](https://github.com/Pavel-Danilin/takt-speaker/releases/download/v0.2.3/takt-flasher-darwin-arm64)
-  - macOS Intel: [`takt-flasher-darwin-amd64`](https://github.com/Pavel-Danilin/takt-speaker/releases/download/v0.2.3/takt-flasher-darwin-amd64)
-- Контрольные суммы всех 6 файлов: [`SHA256SUMS.txt`](https://github.com/Pavel-Danilin/takt-speaker/releases/download/v0.2.3/SHA256SUMS.txt).
+  - Windows (64-bit): [`takt-flasher-windows-amd64.exe`](https://github.com/Pavel-Danilin/takt-speaker/releases/download/v0.2.4/takt-flasher-windows-amd64.exe)
+  - macOS Apple Silicon (M1–M4): [`takt-flasher-darwin-arm64`](https://github.com/Pavel-Danilin/takt-speaker/releases/download/v0.2.4/takt-flasher-darwin-arm64)
+  - macOS Intel: [`takt-flasher-darwin-amd64`](https://github.com/Pavel-Danilin/takt-speaker/releases/download/v0.2.4/takt-flasher-darwin-amd64)
+- Контрольные суммы всех 6 файлов: [`SHA256SUMS.txt`](https://github.com/Pavel-Danilin/takt-speaker/releases/download/v0.2.4/SHA256SUMS.txt).
 
 ### Шаг 2. Прошейте колонку через `takt-flasher`
 1. Запустите `takt-flasher` — откроется локальное окно `http://127.0.0.1:8790`.
 2. Нажмите **«1. Найти колонку в сети»** (или введите IP вручную и выберите порт `22` для RU / `2222` для Global).
-3. Нажмите **«2. Установить TAKT Speaker v0.2.3»** — утилита проверит свободное место (`/data >= 45 МБ` для RU, `>= 50 МБ` для Global), зальёт бинарник с проверкой MD5 байт-в-байт, **разжмёт KWS-архив на ПК и распакует на колонке без `-z` и временных файлов**, корректно остановит штатные службы (включая **SpeakerLab 1.2.3** `vendor init.d` и `/dev/watchdog`) и откроет панель колонки.
+3. Нажмите **«2. Установить TAKT Speaker v0.2.4»** — утилита проверит свободное место (`/data >= 45 МБ` для RU, `>= 50 МБ` для Global), зальёт бинарник с проверкой MD5 байт-в-байт, **разжмёт KWS-архив на ПК и распакует на колонке без `-z`**, **пропишет постоянный обратимый автозапуск** (переживает выключение из розетки на **SpeakerLab 1.0 и 1.2.3**, оригиналы сохраняются в `/data/ai-speaker/backup_init/`) и откроет панель колонки.
 
 <details>
 <summary><b>Запуск из терминала (CLI) и ручная сборка из исходников</b></summary>
